@@ -43,6 +43,7 @@ locals {
     EditionId                   = var.windows_edition_id
     InstallationType            = var.windows_installation_type
     WindowsBuildNumber          = var.windows_build_number
+    DisableSmartAppControl      = var.disable_smart_app_control
   }
 
   # The Windows media as the template description records it.

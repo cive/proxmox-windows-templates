@@ -33,6 +33,8 @@ if ($setupRoots.Count -ne 1) {
     throw "Expected one setup CD with pwt-build.json; found $($setupRoots.Count)."
 }
 $setupRoot = $setupRoots[0]
+$settings = Get-Content -LiteralPath (Join-Path $setupRoot 'pwt-build.json') -Raw |
+    ConvertFrom-Json
 
 # 1. The clones run Initialize-Clone.ps1 from SetupComplete.cmd after OOBE,
 # and Enable-BuiltinAdministrator.ps1 from the specialize pass. The Sysprep
@@ -58,6 +60,25 @@ if ($LASTEXITCODE -ne 0) {
 # slmgr prints localized text, which reaches Packer garbled; keep the code.
 & cscript.exe //NoLogo (Join-Path $env:SystemRoot 'System32\slmgr.vbs') /cpky | Out-Null
 Write-Step "slmgr /cpky returned $LASTEXITCODE."
+
+# Smart App Control only when the build asks for it (disable_smart_app_control).
+# Windows reads the state at boot, so the clones start with it off. Images
+# without Smart App Control have no such value and stay unchanged.
+$disableSmartAppControl = $settings.PSObject.Properties['DisableSmartAppControl']
+if ($null -ne $disableSmartAppControl -and $disableSmartAppControl.Value -eq $true) {
+    $ciPolicyPath = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
+    $ciPolicy = Get-Item -LiteralPath $ciPolicyPath -ErrorAction SilentlyContinue
+    $smartAppControlState = $null
+    if ($null -ne $ciPolicy) {
+        $smartAppControlState = $ciPolicy.GetValue('VerifiedAndReputablePolicyState', $null)
+    }
+    if ($null -eq $smartAppControlState) {
+        Write-Step 'Smart App Control is not part of this image; nothing to turn off.'
+    } else {
+        Set-ItemProperty -LiteralPath $ciPolicyPath -Name 'VerifiedAndReputablePolicyState' -Value 0 -Type DWord
+        Write-Step "Turned Smart App Control off (VerifiedAndReputablePolicyState was $smartAppControlState, now 0)."
+    }
+}
 
 # WinRM starts on demand only. Initialize-Clone.ps1 removes the build
 # listener first and then sets it back to Automatic.

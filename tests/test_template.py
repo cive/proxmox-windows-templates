@@ -398,6 +398,26 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
         )
         self.assertLess(self.build.index("Assert-WindowsBuild.ps1"), self.build.index("Complete-WindowsTemplate.ps1"))
 
+    def test_smart_app_control_is_turned_off_only_when_the_build_asks(self) -> None:
+        # Smart App Control holds each new unsigned program until Defender's
+        # cloud lookup ends, which stalls clones whose DNS server does not
+        # answer (docs/test-status.md). Turning it off removes a protection.
+        variable = hcl_block(self.variables, 'variable "disable_smart_app_control"')
+        self.assertEqual(assignment(variable, "type"), "bool")
+        self.assertEqual(assignment(variable, "default"), "false")
+        self.assertEqual(assignment(self.build, "DisableSmartAppControl"), "var.disable_smart_app_control")
+        for path in sorted(IMAGE.glob("*.pkrvars.hcl")) + sorted(IMAGE.glob("*.pkrvars.hcl.sample")):
+            self.assertNotRegex(read(path), r"(?m)^\s*disable_smart_app_control\s*=", path.name)
+        # The value is written once, before Sysprep, and only under the option;
+        # an image without it keeps its registry as it is.
+        settings = self.complete[self.complete.index("# 2. Template settings") : self.complete.index("# 3. Leftovers")]
+        option = settings.index("$settings.PSObject.Properties['DisableSmartAppControl']")
+        probe = settings.index("GetValue('VerifiedAndReputablePolicyState', $null)")
+        write = settings.index("-Name 'VerifiedAndReputablePolicyState' -Value 0 -Type DWord")
+        self.assertLess(option, probe)
+        self.assertLess(probe, write)
+        self.assertEqual(self.complete.count("-Name 'VerifiedAndReputablePolicyState'"), 1)
+
     def test_windows_iso_is_on_proxmox_or_uploaded_from_the_packer_host(self) -> None:
         boot = hcl_block(self.source, "boot_iso {")
         self.assertEqual(assignment(boot, "iso_file"), 'var.windows_iso_path == "" ? var.windows_iso_file : null')

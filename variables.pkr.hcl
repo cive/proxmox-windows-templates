@@ -404,6 +404,18 @@ variable "disk_size" {
   description = "System disk size. Windows 11 needs at least 64 GB."
 }
 
+# Smart App Control (Windows 11, evaluation mode after a new installation) has
+# Microsoft Defender ask its cloud service about each new unsigned program
+# before the program starts. Where a clone's DNS server does not answer, the
+# start waits until the name lookup times out, and so does the QEMU guest
+# agent's first command (docs/test-status.md). Turning it off removes that
+# protection from the template and its clones, so it is never the default.
+variable "disable_smart_app_control" {
+  type        = bool
+  default     = false
+  description = "Turn Smart App Control off in the template before Sysprep (VerifiedAndReputablePolicyState = 0), so that clones start with it off. Windows without that value is left unchanged, and the build log says so."
+}
+
 # --- Regional settings (Windows Setup and OOBE of every clone) -------------
 
 variable "ui_language" {

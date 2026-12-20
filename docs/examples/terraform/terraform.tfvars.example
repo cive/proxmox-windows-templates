@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars, which git ignores, and change each value to match
+# your Proxmox VE. Secrets do not belong here: export PROXMOX_VE_API_TOKEN and
+# TF_VAR_admin_password instead (see main.tf).
+
+proxmox_endpoint = "https://pve01.lab.internal:8006/"
+node_name        = "pve01"
+template_vm_id   = 9000
+vm_id            = 190
+vm_name          = "srv01"
+ipv4_address     = "192.168.56.90/24"
+# ipv4_gateway   = "192.168.56.1"

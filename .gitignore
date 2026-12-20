@@ -6,3 +6,10 @@ media/
 crash.log
 __pycache__/
 *.py[cod]
+# Terraform (docs/examples/terraform): the state keeps the clone's password in
+# plain text, and terraform.tfvars holds the values of one Proxmox VE.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
