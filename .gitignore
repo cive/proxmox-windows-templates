@@ -1,0 +1,8 @@
+# Settings for one Proxmox VE and one set of media, and any product key.
+private/
+# Media fetched by host/fetch-cloudbase-init.sh, or put here by hand.
+media/
+# Packer writes its debug log here when it crashes.
+crash.log
+__pycache__/
+*.py[cod]

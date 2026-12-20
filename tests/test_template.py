@@ -1,0 +1,456 @@
+"""Static contracts for the Proxmox Windows template build."""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import subprocess
+import unittest
+
+
+ROOT = pathlib.Path(__file__).parents[1]
+IMAGE = ROOT
+SCRIPTS = IMAGE / "scripts"
+HOST = IMAGE / "host"
+
+# Public KMS client setup keys that Microsoft publishes for these editions
+# (learn.microsoft.com/windows-server/get-started/kms-client-activation-keys).
+# A sample may carry only these; a MAK belongs in a Git-ignored copy.
+PUBLIC_KMS_CLIENT_SETUP_KEYS = {
+    "D764K-2NDRG-47T6Q-P8T8W-YP6DF",  # Windows Server 2025 Datacenter
+    "NPPR9-FWDCX-D2C8J-H872K-2YT43",  # Windows 11 Enterprise
+}
+
+
+def read(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def hcl_block(text: str, header: str) -> str:
+    """The body of the first block that starts with header, braces balanced."""
+    start = text.index(header)
+    depth, quote, index = 0, False, text.index("{", start)
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                quote = False
+        elif char == '"':
+            quote = True
+        elif char == "#":
+            index = text.index("\n", index)
+            continue
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+        index += 1
+    raise AssertionError(f"unbalanced block {header}")
+
+
+def assignment(block: str, name: str) -> str:
+    match = re.search(rf"(?m)^\s*{re.escape(name)}\s*=\s*(.+?)\s*$", block)
+    if match is None:
+        raise AssertionError(f"{name} is not set")
+    return match.group(1)
+
+
+class ProxmoxWindowsImageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.variables = read(IMAGE / "variables.pkr.hcl")
+        cls.build = read(IMAGE / "windows.pkr.hcl")
+        cls.source = hcl_block(cls.build, 'source "proxmox-iso" "windows"')
+        cls.autounattend = read(IMAGE / "answer" / "autounattend.xml.pkrtpl")
+        cls.clone_unattend = read(IMAGE / "answer" / "unattend-clone.xml.pkrtpl")
+        cls.bootstrap = read(SCRIPTS / "Initialize-PackerBuild.ps1")
+        cls.cloudbase = read(SCRIPTS / "Install-CloudbaseInit.ps1")
+        cls.complete = read(SCRIPTS / "Complete-WindowsTemplate.ps1")
+        cls.sysprep = read(SCRIPTS / "Invoke-TemplateSysprep.ps1")
+        cls.wait = read(HOST / "wait-vm-stopped.sh")
+        cls.clone = read(SCRIPTS / "Initialize-Clone.ps1")
+        cls.setup = read(SCRIPTS / "pwt-setup.cmd")
+
+    def test_secrets_are_sensitive_and_never_come_from_repository_files(self) -> None:
+        token = hcl_block(self.variables, 'variable "proxmox_token"')
+        self.assertIn('default     = env("PROXMOX_TOKEN")', token)
+        self.assertIn("sensitive   = true", token)
+        self.assertIn("sensitive   = true", hcl_block(self.variables, 'variable "product_key"'))
+        self.assertIn("sensitive   = true", hcl_block(self.variables, 'variable "setup_product_key"'))
+        password = hcl_block(self.build, 'local "build_password"')
+        self.assertIn("uuidv4()", password)
+        self.assertIn("sensitive  = true", password)
+        self.assertIn("sensitive = true", hcl_block(self.build, 'local "autounattend"'))
+        self.assertEqual(assignment(self.source, "winrm_password"), "local.build_password")
+        self.assertEqual(assignment(self.source, "token"), "var.proxmox_token")
+        # Failure messages name the file and the variable, never a value: a
+        # failing run must not print a key that someone put in the wrong file.
+        secret_keys = re.compile(r"(?im)^\s*(proxmox_token|token|winrm_password|password)\s*=")
+        key_lines = re.compile(r"(?m)^\s*(setup_product_key|product_key)\s*=\s*(.*?)\s*$")
+        for path in list(IMAGE.glob("*.pkrvars.hcl")) + list(IMAGE.glob("*.example")):
+            text = read(path)
+            self.assertFalse(bool(secret_keys.search(text)), f"{path.name} sets a secret")
+            self.assertTrue(all(value == '""' for _, value in key_lines.findall(text)), f"{path.name} sets a product key")
+        # Evaluation media take no key. Set empty, a PKR_VAR_product_key exported
+        # for another build cannot reach theirs: a var file wins over the environment.
+        evaluation = sorted(IMAGE.glob("*-eval.pkrvars.hcl"))
+        self.assertEqual(len(evaluation), 2)
+        for path in evaluation:
+            names = sorted(name for name, _ in key_lines.findall(read(path)))
+            self.assertEqual(names, ["product_key", "setup_product_key"], path.name)
+        samples = sorted(IMAGE.glob("*.pkrvars.hcl.sample"))
+        self.assertEqual(len(samples), 2)
+        for path in samples:
+            sample = read(path)
+            # A product_key line, even an empty one, would override
+            # PKR_VAR_product_key (a var file wins over the environment). The
+            # user removes the "#" in a Git-ignored copy.
+            self.assertFalse(bool(re.search(r"(?m)^\s*product_key\s*=", sample)), f"{path.name}: product_key must stay a comment")
+            self.assertTrue(
+                bool(re.search(r'(?m)^# product_key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"$', sample)),
+                f"{path.name}: the commented product_key example is missing",
+            )
+            self.assertFalse(
+                bool(re.search(r"(?im)^\s*(proxmox_token|token|winrm_password|password)\s*=", sample)),
+                f"{path.name} sets a secret",
+            )
+            self.assertTrue(
+                assignment(sample, "setup_product_key").strip('"') in PUBLIC_KMS_CLIENT_SETUP_KEYS,
+                f"{path.name}: setup_product_key is not a public KMS client setup key",
+            )
+        gitignore = read(ROOT / ".gitignore").splitlines()
+        self.assertIn("private/", gitignore)
+        self.assertIn("media/", gitignore)
+
+    def test_answer_files_only_carry_secrets_through_placeholders(self) -> None:
+        self.assertEqual(re.findall(r"<Value>([^<]*)</Value>", self.autounattend)[-1], "${administrator_password}")
+        windows_pe = self.autounattend[self.autounattend.index('<settings pass="windowsPE">') :]
+        windows_pe = windows_pe[: windows_pe.index("</settings>")]
+        self.assertIn('%{ if setup_product_key != "" ~}', windows_pe)
+        self.assertIn("<Key>${setup_product_key}</Key>", windows_pe)
+        specialize = self.autounattend[self.autounattend.index('<settings pass="specialize">') :]
+        shell_setup = specialize[specialize.index('name="Microsoft-Windows-Shell-Setup"') :]
+        shell_setup = shell_setup[: shell_setup.index("</component>")]
+        self.assertIn('%{ if product_key != "" ~}', shell_setup)
+        self.assertIn("<ProductKey>${product_key}</ProductKey>", shell_setup)
+        self.assertEqual(self.autounattend.count("${product_key}"), 1)
+        self.assertIn(
+            'setup_product_key      = var.setup_product_key != "" ? var.setup_product_key : var.product_key',
+            self.build,
+        )
+        # Clones get their password from cloudbase-init, never from a file.
+        self.assertNotIn("Password", self.clone_unattend.replace("password page", ""))
+        self.assertIn("<SkipMachineOOBE>true</SkipMachineOOBE>", self.clone_unattend)
+        self.assertIn("Enable-BuiltinAdministrator.ps1", self.clone_unattend)
+        # Both answer files keep their own copy of the activation setting.
+        for text in (self.autounattend, self.clone_unattend):
+            self.assertIn("<SkipAutoActivation>true</SkipAutoActivation>", text)
+            self.assertIn("<ComputerName>*</ComputerName>", text)
+
+    def test_packer_uses_tls_because_its_ntlm_client_cannot_encrypt(self) -> None:
+        self.assertIn('version = "= 1.2.4"', self.build)
+        expected = {
+            "communicator": '"winrm"',
+            "winrm_host": "var.build_ip",
+            "winrm_port": "5986",
+            "winrm_use_ssl": "true",
+            "winrm_use_ntlm": "true",
+            "winrm_username": '"Administrator"',
+        }
+        for name, value in expected.items():
+            self.assertEqual(assignment(self.source, name), value, name)
+        self.assertIn("-LocalPort 5986", self.bootstrap)
+        self.assertIn("Transport = 'HTTPS'", self.bootstrap)
+        self.assertIn("-KeyExportPolicy NonExportable", self.bootstrap)
+        self.assertIn("-NotAfter ([DateTime]::Now.AddDays(7))", self.bootstrap)
+        # Neither the build nor the clones relax the WinRM service itself.
+        for text in (self.bootstrap, self.clone, self.complete):
+            self.assertNotRegex(text, r"AllowUnencrypted\s*=\s*'true'")
+            self.assertNotRegex(text, r"Basic\s*=\s*'true'")
+
+    def test_media_are_checked_against_pinned_hashes_before_installing(self) -> None:
+        for name in ("virtio_win_gt_msi_sha256", "qemu_ga_msi_sha256", "cloudbase_init_msi_sha256"):
+            default = assignment(hcl_block(self.variables, f'variable "{name}"'), "default")
+            self.assertRegex(default, r'^"[0-9a-f]{64}"$', name)
+        for text in (self.bootstrap, self.cloudbase):
+            self.assertLess(text.index("Get-FileHash"), text.index("msiexec.exe"))
+            self.assertIn("-cne", text)
+        self.assertIn("RUN_SERVICE_AS_LOCAL_SYSTEM=1", self.cloudbase)
+
+    def test_cloudbase_init_sets_the_password_before_the_address(self) -> None:
+        plugins = re.search(r"(?m)^plugins=(.+)$", self.cloudbase).group(1).split(",")
+        self.assertEqual(
+            plugins,
+            [
+                "cloudbaseinit.plugins.common.setuserpassword.SetUserPasswordPlugin",
+                "cloudbaseinit.plugins.common.networkconfig.NetworkConfigPlugin",
+                "cloudbaseinit.plugins.windows.extendvolumes.ExtendVolumesPlugin",
+            ],
+        )
+        for line in (
+            "metadata_services=cloudbaseinit.metadata.services.configdrive.ConfigDriveService",
+            "inject_user_password=true",
+            "first_logon_behaviour=no",
+            "allow_reboot=false",
+            "debug=false",
+        ):
+            self.assertRegex(self.cloudbase, rf"(?m)^{re.escape(line)}$")
+        self.assertIn("Set-Service -Name $serviceName -StartupType Manual", self.cloudbase)
+
+    def test_clone_opens_the_bootstrap_path_before_cloudbase_init_runs(self) -> None:
+        body = self.clone[self.clone.index("try {") :]
+        order = [
+            "Remove-NetFirewallRule",
+            "Start-Service -Name WinRM",
+            "Remove-WSManInstance",
+            "-DeleteKey",
+            "-LocalPort 5985",
+            "GetValue('DefaultAccountSID')",
+            "Remove-LocalUser -InputObject $user",
+            "Remove-Item -LiteralPath $buildKey",
+            "Start-Service -Name 'cloudbase-init'",
+            "Set-CloneStatus -Value 'ready'",
+        ]
+        positions = [body.index(item) for item in order]
+        self.assertEqual(positions, sorted(positions))
+        # A failure never reaches cloudbase-init.
+        self.assertNotIn("cloudbase-init", body[body.rindex("} catch {") :])
+        # Windows 11 OOBE leaves its temporary administrator (defaultuser0);
+        # only the account OOBE recorded goes, never a built-in one.
+        self.assertIn("[int64]$Matches[1] -ge 1000", body)
+        self.assertNotIn("'defaultuser0'", body)
+        # Windows client editions refuse any write to the WinRM service while
+        # the network is Public, as a clone's is before cloudbase-init runs, so
+        # each write happens only when a value differs.
+        writes = list(
+            re.finditer(r"(?m)^[ \t]*Set-WSManInstance -ResourceURI winrm/config/service\b", body)
+        )
+        self.assertEqual(len(writes), 2)
+        for write in writes:
+            previous = body[: write.start()].rstrip().splitlines()[-1]
+            self.assertRegex(previous, r"^\s*if \(.+\) \{$")
+        # A template made before the pre-Sysprep clean-up still carries the
+        # certificate, whose key no longer opens after /generalize.
+        self.assertIn("Remove-Item -LiteralPath $certificatePath -DeleteKey -Force", self.clone)
+        self.assertRegex(
+            self.clone,
+            r"-DeleteKey -Force\s*\}\s*catch \{[^}]*Remove-Item -LiteralPath \$certificatePath -Force",
+        )
+
+    def test_template_is_generalized_last_outside_the_winrm_session(self) -> None:
+        # Sysprep /generalize removes the network adapter while it runs
+        # (seen on the nested Proxmox, 2026-12-18), so the guest generalizes
+        # in a SYSTEM task and shuts itself down, and the Packer host waits
+        # for the VM to stop.
+        provisioners = re.findall(r'provisioner "([a-z-]+)" \{\s*(?:script\s*=\s*"([^"]+)")?', self.build)
+        self.assertEqual(
+            provisioners[-2:],
+            [
+                ("powershell", "${local.root}/scripts/Complete-WindowsTemplate.ps1"),
+                ("shell-local", "${local.root}/host/wait-vm-stopped.sh"),
+            ],
+        )
+        self.assertIn(("windows-restart", ""), provisioners)
+        self.assertNotIn("Sysprep.exe", self.complete)
+        self.assertIn("'S-1-5-18'", self.complete)
+        self.assertIn("-LogonType ServiceAccount -RunLevel Highest", self.complete)
+        self.assertIn("Start-ScheduledTask -TaskName $taskName", self.complete)
+        self.assertIn("Set-Service -Name WinRM -StartupType Manual", self.complete)
+        self.assertIn("powercfg.exe /hibernate off", self.complete)
+        # Packer deletes its own uploaded files after the script returns.
+        self.assertIn("$_.Name -notlike 'packer-*' -and $_.Name -notlike 'script-*.ps1'", self.complete)
+        # Setup's cached answer files hold the product key; the build stops if
+        # one is left anywhere under Panther.
+        cleanup = self.complete[self.complete.index("$panther = Join-Path $env:SystemRoot 'Panther'") :]
+        cleanup = cleanup[: cleanup.index("# 4. Generalize")]
+        self.assertEqual(cleanup.count("-Filter '*unattend*.xml' -File -Recurse -Force"), 2)
+        self.assertIn("Remove-Item -Force", cleanup)
+        self.assertIn("throw", cleanup[cleanup.index("$cachedAnswerFiles") :])
+
+        self.assertIn("@('/generalize', '/oobe', '/quit', '/quiet', \"/unattend:$unattend\")", self.sysprep)
+        self.assertNotIn("/mode:vm", self.sysprep)
+        body = self.sysprep[: self.sysprep.rindex("} catch {")]
+        # The build-only WinRM path goes after the Packer session and before
+        # Sysprep, while the certificate's private key still opens.
+        order = [
+            "Start-Sleep -Seconds 30",
+            "Remove-WSManInstance",
+            "Remove-Item -LiteralPath $certificatePath -DeleteKey -Force",
+            "Remove-NetFirewallRule",
+            "Sysprep.exe",
+            "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE",
+            "Stop-Computer -Force",
+        ]
+        positions = [body.index(item) for item in order]
+        self.assertEqual(positions, sorted(positions))
+        # A failure leaves the VM running, so the host side never converts it.
+        self.assertEqual(self.sysprep.count("Stop-Computer"), 1)
+        self.assertIn("exit 1", self.sysprep[self.sysprep.rindex("} catch {") :])
+
+        # The clones delete the task and its script.
+        self.assertIn("Get-ScheduledTask -TaskName 'ProxmoxWindowsTemplates-Sysprep'", self.clone)
+        self.assertIn("Unregister-ScheduledTask -Confirm:$false", self.clone)
+        self.assertIn("'Invoke-TemplateSysprep.ps1'", self.clone)
+
+    def test_host_wait_keeps_the_token_off_command_lines(self) -> None:
+        wait_block = hcl_block(self.build, 'provisioner "shell-local"')
+        self.assertNotIn("proxmox_token", wait_block)
+        self.assertIn('"PWT_VM_ID=${build.ID}"', wait_block)
+        self.assertIn("token=${PROXMOX_TOKEN:-${PKR_VAR_proxmox_token:-}}", self.wait)
+        self.assertIn("--config -", self.wait)
+        self.assertNotRegex(self.wait, r"(?m)^[^#]*(\s-H\s|--header)")
+        self.assertIn("401 | 403)", self.wait)
+        subprocess.run(["sh", "-n", str(HOST / "wait-vm-stopped.sh")], check=True)
+
+    def test_build_wrapper_keeps_plaintext_answer_files_private_and_short_lived(self) -> None:
+        # The plugin writes the answer file (build password, product key) to
+        # TMPDIR/packer_to_cdrom* and the setup CD to TMPDIR/packer*.iso; a
+        # build stopped with -on-error=abort leaves both behind.
+        wrapper = read(HOST / "build.sh")
+        order = [
+            "umask 077",
+            'work=$(mktemp -d "${TMPDIR:-/tmp}/pwt-packer.XXXXXXXX")',
+            "trap 'rm -rf -- \"$work\"' EXIT",
+            "trap 'exit 130' INT",
+            "TMPDIR=$work",
+            "export TMPDIR",
+            'packer build "$@" "$image"',
+        ]
+        positions = [wrapper.index(item) for item in order]
+        self.assertEqual(positions, sorted(positions))
+        # The proxy note names the variables, never their values.
+        note = [line for line in wrapper.splitlines() if line.strip().startswith("echo")]
+        self.assertEqual(len(note), 1)
+        self.assertNotIn("$", note[0])
+        subprocess.run(["sh", "-n", str(HOST / "build.sh")], check=True)
+
+    def test_samples_pair_each_edition_with_its_setup_key_and_drivers(self) -> None:
+        # Setup fails when the key does not match the image it installs.
+        expected = {
+            "windows-server-2025.pkrvars.hcl.sample": (
+                "D764K-2NDRG-47T6Q-P8T8W-YP6DF", "ServerDatacenter", "Server", "2k25", 4,
+            ),
+            "windows-11-enterprise.pkrvars.hcl.sample": (
+                "NPPR9-FWDCX-D2C8J-H872K-2YT43", "Enterprise", "Client", "w11", 3,
+            ),
+        }
+        self.assertEqual(sorted(path.name for path in IMAGE.glob("*.pkrvars.hcl.sample")), sorted(expected))
+        for name, (key, edition, installation, driver, index) in expected.items():
+            sample = read(IMAGE / name)
+            self.assertTrue(assignment(sample, "setup_product_key") == f'"{key}"', f"{name}: setup_product_key")
+            self.assertEqual(assignment(sample, "windows_edition_id"), f'"{edition}"', name)
+            self.assertEqual(assignment(sample, "windows_installation_type"), f'"{installation}"', name)
+            self.assertEqual(assignment(sample, "virtio_driver_os"), f'"{driver}"', name)
+            self.assertEqual(assignment(sample, "windows_image_index"), str(index), name)
+
+    def test_windows_iso_is_on_proxmox_or_uploaded_from_the_packer_host(self) -> None:
+        boot = hcl_block(self.source, "boot_iso {")
+        self.assertEqual(assignment(boot, "iso_file"), 'var.windows_iso_path == "" ? var.windows_iso_file : null')
+        self.assertEqual(assignment(boot, "iso_url"), 'var.windows_iso_path == "" ? null : var.windows_iso_path')
+        self.assertEqual(assignment(boot, "iso_checksum"), 'var.windows_iso_path == "" ? null : var.windows_iso_checksum')
+        self.assertEqual(assignment(boot, "iso_storage_pool"), 'var.windows_iso_path == "" ? null : var.iso_storage_pool')
+        self.assertEqual(assignment(hcl_block(self.variables, 'variable "windows_iso_checksum"'), "default"), '"none"')
+        declared = set(re.findall(r'(?m)^variable "([a-z0-9_]+)"', self.variables))
+        for path in sorted(IMAGE.glob("*.pkrvars.hcl")) + sorted(IMAGE.glob("*.pkrvars.hcl.sample")):
+            names = set(re.findall(r"(?m)^([a-z0-9_]+)\s*=", read(path)))
+            self.assertLessEqual(names, declared, path.name)
+            self.assertEqual(len({"windows_iso_file", "windows_iso_path"} & names), 1, path.name)
+
+    def test_drives_leave_an_ide_slot_for_the_cloud_init_drive(self) -> None:
+        indexes = re.findall(r'type\s*=\s*"sata"\s*\n\s*index\s*=\s*"(\d)"', self.source)
+        self.assertEqual(indexes, ["0", "1", "2"])
+        self.assertEqual(assignment(self.source, "cloud_init"), "true")
+        self.assertEqual(assignment(self.source, "cloud_init_disk_type"), '"ide"')
+        self.assertEqual(assignment(self.source, "boot"), '"order=scsi0;sata0"')
+        self.assertEqual(assignment(self.source, "os"), '"win11"')
+        self.assertEqual(assignment(self.source, "qemu_agent"), "true")
+
+    def test_every_file_the_guest_copies_is_shipped(self) -> None:
+        names = set(re.findall(r'%SRC%([A-Za-z-]+\.(?:cmd|ps1))', self.setup))
+        names |= set(re.findall(r"scripts\\([A-Za-z-]+\.(?:cmd|ps1))", self.complete))
+        names |= set(re.findall(r"'([A-Za-z-]+\.ps1)'", self.complete))
+        self.assertGreaterEqual(len(names), 5)
+        for name in names:
+            self.assertTrue((SCRIPTS / name).is_file(), name)
+        for name in ("autounattend.xml", "pwt-build.json", "unattend-clone.xml"):
+            self.assertIn(f'"{name}"', self.source)
+
+    def test_guest_files_are_ascii_and_batch_files_use_crlf(self) -> None:
+        paths = list(SCRIPTS.iterdir()) + list((IMAGE / "answer").iterdir()) + list(IMAGE.glob("*.hcl"))
+        paths += list(IMAGE.glob("*.sample"))
+        for path in paths + list(HOST.iterdir()):
+            data = path.read_bytes()
+            self.assertTrue(data.isascii(), path.name)
+            if path.suffix == ".cmd":
+                self.assertEqual(data.count(b"\n"), data.count(b"\r\n"), path.name)
+            if path.suffix == ".sh":
+                self.assertNotIn(b"\r", data, path.name)
+        attributes = read(ROOT / ".gitattributes")
+        self.assertIn("scripts/*.cmd text eol=crlf", attributes)
+        self.assertIn("host/*.sh text eol=lf", attributes)
+
+    def test_powershell_syntax_test_covers_the_scripts(self) -> None:
+        text = read(ROOT / "tests" / "Test-PowerShellSyntax.ps1")
+        self.assertIn("(Join-Path $repoRoot 'scripts')", text)
+
+    def test_clone_contract_names_stay_stable(self) -> None:
+        # Configuration tools rely on these names (README.md): they stop and
+        # disable cloudbase-init after the first connection.
+        self.assertIn("$serviceName = 'cloudbase-init'", self.cloudbase)
+        self.assertIn("Set-Service -Name 'cloudbase-init' -StartupType Automatic", self.clone)
+        self.assertIn("-LocalPort 5985", self.clone)
+
+    def test_media_hashes_live_in_one_place(self) -> None:
+        # The fetch scripts read URL and hash from variables.pkr.hcl, and the
+        # README table shows the same values.
+        readme = read(IMAGE / "README.md")
+        for name, file in (
+            ("virtio_iso_sha256", "virtio-win-0.1.302.iso"),
+            ("cloudbase_init_msi_sha256", "CloudbaseInitSetup_1_1_9_x64.msi"),
+        ):
+            value = re.search(r'default\s*=\s*"([0-9a-f]{64})"', hcl_block(self.variables, f'variable "{name}"')).group(1)
+            self.assertRegex(readme, rf"\| `{re.escape(file)}` \| `{value}`")
+        for name in ("virtio_iso_url", "cloudbase_init_msi_url"):
+            self.assertRegex(hcl_block(self.variables, f'variable "{name}"'), r'default\s*=\s*"https://')
+        for script in ("fetch-cloudbase-init.sh", "fetch-virtio-win.sh"):
+            text = read(HOST / script)
+            self.assertIsNone(re.search(r"[0-9a-f]{64}", text), script)
+            self.assertIn("packer console \"$@\" \"$image\"", text)
+            self.assertIn("'<unknown>'", text)
+            subprocess.run(["sh", "-n", str(HOST / script)], check=True)
+
+    def test_cloudbase_init_download_is_checked_before_it_is_kept(self) -> None:
+        fetch = read(HOST / "fetch-cloudbase-init.sh")
+        self.assertIn("--proto '=https' --proto-redir '=https'", fetch)
+        order = [
+            'part=$(mktemp "$dir/.cloudbase-init.XXXXXXXX")',
+            "trap 'rm -f -- \"$part\"' EXIT",
+            'actual=$(sha256sum <"$part" | cut -d \' \' -f 1)',
+            'if [ "$actual" != "$expected" ]; then',
+            'mv -f -- "$part" "$dest"',
+        ]
+        positions = [fetch.index(item) for item in order]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_virtio_download_runs_on_proxmox_with_the_token_on_stdin(self) -> None:
+        fetch = read(HOST / "fetch-virtio-win.sh")
+        self.assertIn('"$api/nodes/$node/storage/$storage/download-url"', fetch)
+        self.assertIn('--data-urlencode "checksum=$sha256"', fetch)
+        self.assertIn("--data-urlencode checksum-algorithm=sha256", fetch)
+        self.assertIn("set -- --silent --show-error --max-time 30 --config -", fetch)
+        # Every request sends the header through curl's config on stdin.
+        header = "printf 'header = \"Authorization: PVEAPIToken=%s=%s\"\\n' \"$token_id\" \"$token\" |"
+        self.assertEqual(fetch.count(header), fetch.count('curl "$@"'))
+        # The secret appears only there and in the check that it is set.
+        self.assertEqual(len(re.findall(r"\$\{?token\b(?!_)", fetch)), fetch.count(header) + 1)
+        readme = read(IMAGE / "README.md")
+        self.assertIn('pveum role add WindowsTemplateMedia --privs "Sys.AccessNetwork"', readme)
+        self.assertIn("--roles WindowsTemplatePacker,WindowsTemplateMedia", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()

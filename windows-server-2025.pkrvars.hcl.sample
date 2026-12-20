@@ -1,0 +1,31 @@
+# Windows Server 2025 Datacenter (Desktop Experience) from volume license or
+# Visual Studio subscription media, not the evaluation. To use it:
+#   1. Copy this file to private/windows-server-2025.pkrvars.hcl
+#      (Git-ignored) and run chmod 600 on the copy.
+#   2. Put the ISO at windows_iso_path on the Packer host.
+#   3. Enter your key, for example a MAK: remove the "#" before
+#      product_key at the end of the copy, or leave it and set
+#      PKR_VAR_product_key for the build instead.
+# README.md explains each value.
+
+template_name             = "tmpl-ws2025"
+windows_iso_path          = "/srv/packer/media/windows-server-2025.iso"
+windows_iso_checksum      = "none" # or "sha256:" and the hash of the ISO
+windows_image_index       = 4
+windows_edition_id        = "ServerDatacenter"
+windows_installation_type = "Server"
+virtio_driver_os          = "2k25"
+
+# The display language must be one the media holds (wiminfo lists it under
+# Languages). The default is ja-JP; for English media:
+# ui_language = "en-US"
+
+# Public KMS client setup key of Windows Server 2025 Datacenter, published by
+# Microsoft. Windows Setup uses it only to install this edition.
+# https://learn.microsoft.com/windows-server/get-started/kms-client-activation-keys
+setup_product_key = "D764K-2NDRG-47T6Q-P8T8W-YP6DF"
+
+# The key the template keeps for activation, for example a MAK. Left as a
+# comment, PKR_VAR_product_key is used if set, otherwise none is given and
+# Windows keeps the setup key above.
+# product_key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"

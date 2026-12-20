@@ -1,0 +1,20 @@
+# Copy to private/proxmox.pkrvars.hcl (Git-ignored) and edit.
+# No secret belongs here: export PROXMOX_TOKEN with the API token secret. A
+# product key, if the media needs one, goes in the private copy of the media
+# file or in PKR_VAR_product_key (README.md).
+proxmox_url      = "https://pve01.lab.internal:8006/api2/json"
+proxmox_username = "packer@pve!windows-template"
+proxmox_node     = "pve01"
+
+vm_storage_pool  = "local-lvm"
+iso_storage_pool = "local"
+virtio_iso_file  = "local:iso/virtio-win-0.1.302.iso"
+
+# Path on the Packer host; the build copies it to its setup CD.
+cloudbase_init_msi = "/srv/packer/media/CloudbaseInitSetup_1_1_9_x64.msi"
+
+# Static address of the build VM, outside any DHCP pool. Give each template
+# its own address when two builds may run at the same time.
+bridge              = "vmbr0"
+build_ip            = "192.168.56.50"
+build_prefix_length = 24

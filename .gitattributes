@@ -1,0 +1,4 @@
+# Windows Setup runs these batch files; cmd.exe expects CRLF line endings.
+scripts/*.cmd text eol=crlf
+# The Packer host runs these with /bin/sh, which rejects CRLF line endings.
+host/*.sh text eol=lf
