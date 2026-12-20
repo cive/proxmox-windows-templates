@@ -6,21 +6,73 @@
 
 Supported: Windows Server 2025, 2022 and 2019 Datacenter (Desktop Experience), Windows 11 Enterprise, and Windows 10 Enterprise 22H2, LTSC 2021 and LTSC 2019, all x64. The versions and the environment tested on real hardware are listed in [Test status](docs/test-status.md).
 
-## TL;DR
+## Quick Start
 
-1. **Proxmox node**, as root: create the Packer role, user and API token ([1. API token](#1-api-token)).
-2. **Packer host**, in the repository root: copy `proxmox.pkrvars.hcl.example` to `private/proxmox.pkrvars.hcl` and fill in your values ([Values to adapt](#values-to-adapt)).
-3. **Media and build**, on the Packer host: put the Windows ISO in the Proxmox ISO storage ([3. Media](#3-media)), then run:
+Use the Japanese x64 Windows Server 2025 ISO from your Visual Studio (VS) subscription to build `tmpl-ws2025`, a Datacenter template with Desktop Experience. This example uses Proxmox VE 9 with `local` for ISO images and `local-lvm` for VM disks.
 
-   ```bash
-   packer init .
-   sh host/fetch-cloudbase-init.sh -var-file=private/proxmox.pkrvars.hcl
-   read -rs PROXMOX_TOKEN && export PROXMOX_TOKEN   # the API token secret
-   sh host/fetch-virtio-win.sh -var-file=private/proxmox.pkrvars.hcl   # needs the media role; or upload the ISO yourself
-   sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-server-2025-eval.pkrvars.hcl
-   ```
+**Switching from Evaluation?** Keep `private/proxmox.pkrvars.hcl` and start at [Configure the Windows ISO](#configure-the-windows-iso). In the build command, change the second `-var-file` from `windows-server-2025-eval.pkrvars.hcl` to `private/windows-server-2025.pkrvars.hcl`.
 
-What to pass when you clone the template, and what a clone provides, is in [5. Using the template](#5-using-the-template).
+### Prepare virtio-win and the API token on Proxmox
+
+1. Check the SHA-256 hash of [virtio-win-0.1.302.iso](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso) against the table in [3. Media](#3-media). In the web UI, go to **local → ISO Images → Upload** and upload the ISO.
+2. As root on the node, run only the first command block in [1. API token](#1-api-token). The last command shows the token secret once. You'll need it when you start the build.
+
+### Configure Packer on the Linux host
+
+With [Packer 1.11 or later, `xorriso` and `curl`](#requirements) installed, open Bash in the repository root.
+
+```bash
+mkdir -p private
+cp -n proxmox.pkrvars.hcl.example private/proxmox.pkrvars.hcl
+```
+
+Edit `private/proxmox.pkrvars.hcl` to [match your environment](#values-to-adapt).
+
+- Set `proxmox_url`, `proxmox_node` and `bridge` to your API URL, node name and network bridge.
+- Set `build_ip` to an unused address on the Packer host's subnet, outside the DHCP range. Set `build_prefix_length` to that subnet's prefix length.
+- Set `cloudbase_init_msi = "media/CloudbaseInitSetup_1_1_9_x64.msi"` to download the MSI into the repository's `media/` directory.
+
+### Configure the Windows ISO
+
+On the Packer host, copy the sample for licensed media from the repository root into the Git-ignored `private/` directory.
+
+```bash
+cp -n windows-server-2025.pkrvars.hcl.sample private/windows-server-2025.pkrvars.hcl
+chmod 600 private/windows-server-2025.pkrvars.hcl
+```
+
+Open **`private/windows-server-2025.pkrvars.hcl`** and choose one setting based on where you keep the ISO.
+
+| Windows ISO location | Line to edit |
+|---|---|
+| On the Packer host | Set `windows_iso_path = "/srv/packer/media/windows-server-2025.iso"` to the actual absolute path. Each build overwrites any ISO of the same name on Proxmox. |
+| Already uploaded to Proxmox | Replace the `windows_iso_path` line with `windows_iso_file = "local:iso/windows-server-2025.iso"` and adjust the file name. A nonempty `windows_iso_path` takes precedence. |
+
+For an ISO on the Packer host, replace `none` in `windows_iso_checksum = "none"` with `sha256:` followed by the ISO's 64-digit SHA-256 hash to verify it before upload.
+
+In the same file, check the image index, language and keys.
+
+- In the [`wiminfo` output](#check-the-image-index-and-language), find the image with `Edition ID` of `ServerDatacenter` and `Installation Type` of `Server`. Set `windows_image_index` to its `Index`. The sample uses `4`, but the order varies by ISO.
+- For Japanese media, keep the default `ja-JP`. For English media, uncomment `ui_language = "en-US"`.
+- Keep the sample's `setup_product_key` to select the edition. To supply an activation key from your VS subscription, uncomment `product_key` at the end of the private copy and enter the Datacenter key, or [use an environment variable](#supply-an-activation-key). Automatic activation is disabled.
+
+### Build and verify the template
+
+Download the Proxmox plugin and Cloudbase-Init. At the `Token >` prompt, enter the token secret and press Enter. Bash hides your input.
+
+```bash
+packer init .
+sh host/fetch-cloudbase-init.sh -var-file=private/proxmox.pkrvars.hcl
+read -rs -p 'Token > ' PROXMOX_TOKEN && export PROXMOX_TOKEN
+```
+
+If the host does not trust the Proxmox API certificate, set `SSL_CERT_FILE` as described in [4. Build](#4-build). Start the build in the same Bash session.
+
+```bash
+sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
+```
+
+Once the build succeeds, run `qm list` on the Proxmox node and find the VM ID of `tmpl-ws2025`. Use that ID to [clone the template](#5-using-the-template) and set `ipconfig0` and `cipassword` before the clone's first boot. To switch to Windows 11 Enterprise or evaluation media, see the table in [4. Build](#4-build).
 
 ## Values to adapt
 
@@ -45,7 +97,7 @@ You can also set the template's VM ID (`vm_id`; by default Proxmox picks the nex
 Also use your own names in:
 
 - step 1's commands: `pve01` (`proxmox_node`) and `local` in `/storage/local` (`iso_storage_pool`);
-- the media variable file's `windows_iso_file`. The evaluation files point to `local:iso/...`; for other storage or file names, copy the file to `private/` and change it ([2. Variable files](#2-variable-files));
+- the media variable file's `windows_iso_path` (Packer host) or `windows_iso_file` (Proxmox). Edit the copy in `private/` to match the [ISO location](#configure-the-windows-iso).
 - each clone's IP, password, gateway and DNS ([5. Using the template](#5-using-the-template)).
 
 ## Requirements
@@ -87,7 +139,7 @@ pveum acl delete /nodes/pve01 --users packer@pve --roles WindowsTemplateMedia
 
 ```bash
 mkdir -p private
-cp proxmox.pkrvars.hcl.example private/proxmox.pkrvars.hcl
+cp -n proxmox.pkrvars.hcl.example private/proxmox.pkrvars.hcl
 ```
 
 `private/` is Git-ignored. Fill in the copy as described in [Values to adapt](#values-to-adapt), without the token secret.
@@ -100,7 +152,7 @@ The values for each Windows media are in a second variable file, which you pass 
 | `windows-server-2022-eval.pkrvars.hcl` | Windows Server 2022 Datacenter (Desktop Experience) Evaluation |
 | `windows-server-2019-eval.pkrvars.hcl` | Windows Server 2019 Datacenter (Desktop Experience) Evaluation |
 | `windows-11-enterprise-eval.pkrvars.hcl` | Windows 11 Enterprise Evaluation |
-| `windows-server-2025.pkrvars.hcl.sample` | Windows Server 2025 Datacenter (Desktop Experience), licensed media |
+| `windows-server-2025.pkrvars.hcl.sample` | Windows Server 2025 Datacenter (Desktop Experience), Visual Studio subscription or volume license media |
 | `windows-server-2022.pkrvars.hcl.sample` | Windows Server 2022 Datacenter (Desktop Experience), licensed media |
 | `windows-server-2019.pkrvars.hcl.sample` | Windows Server 2019 Datacenter (Desktop Experience), licensed media |
 | `windows-11-enterprise.pkrvars.hcl.sample` | Windows 11 Enterprise, volume license or Visual Studio subscription (business editions) media |
@@ -108,12 +160,14 @@ The values for each Windows media are in a second variable file, which you pass 
 | `windows-10-enterprise-ltsc-2021.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2021 (21H2, build `19044`), licensed media |
 | `windows-10-enterprise-ltsc-2019.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2019 (1809, build `17763`), licensed media |
 
-The evaluation files work as they are, once the ISO is in place under the expected name ([3. Media](#3-media)). For other media, copy the `.sample` to `private/` and set the ISO location and the product key.
+For licensed media, copy the matching sample to `private/` and drop the `.sample` suffix. For Windows 11 Enterprise, follow the same pattern as the [Windows Server 2025 example](#configure-the-windows-iso).
 
 ```bash
-cp windows-server-2025.pkrvars.hcl.sample private/windows-server-2025.pkrvars.hcl
-chmod 600 private/windows-server-2025.pkrvars.hcl   # it will hold a key: readable by you only
+cp -n windows-11-enterprise.pkrvars.hcl.sample private/windows-11-enterprise.pkrvars.hcl
+chmod 600 private/windows-11-enterprise.pkrvars.hcl
 ```
+
+For evaluation media, place the ISO as described in [3. Media](#3-media) and use the corresponding `-eval.pkrvars.hcl` file as supplied. It selects the evaluation Edition ID and sets both keys to empty strings.
 
 | Variable | Meaning |
 |---|---|
@@ -126,19 +180,43 @@ chmod 600 private/windows-server-2025.pkrvars.hcl   # it will hold a key: readab
 | `setup_product_key`, `product_key` | The key that selects the edition during Setup, and the key kept for activation, such as a MAK. |
 | `ui_language` | Display language. Match the media (`en-US` for English media). |
 
-- The image index, Edition ID, installation type and language differ between media. Check them with `wiminfo` before the build:
+### Check the image index and language
 
-  ```bash
-  sudo mount -o loop,ro /srv/packer/media/windows-11-enterprise.iso /mnt
-  wiminfo /mnt/sources/install.wim   # Index, Edition ID, Installation Type and Languages of each image
-  sudo umount /mnt
-  ```
+Inspect the ISO with `wiminfo` (on Ubuntu, `sudo apt install wimtools`). Substitute your local ISO path below.
 
-- Write keys only in files under `private/`, or pass them in `PKR_VAR_product_key`. A key in a checked-in variable file makes `tests/test_template.py` fail.
+```bash
+sudo mount -o loop,ro /srv/packer/media/windows-server-2025.iso /mnt
+wiminfo /mnt/sources/install.wim
+sudo umount /mnt
+```
+
+Find the image that matches the row below for your ISO. Set `windows_image_index` to its `Index` and `ui_language` to a language listed under `Languages`.
+
+| VS subscription ISO | Edition ID | Installation Type |
+|---|---|---|
+| Windows Server 2025 Datacenter (Desktop Experience) | `ServerDatacenter` | `Server` |
+| Windows 11 Enterprise (business editions) | `Enterprise` | `Client` |
+
+### Supply an activation key
+
+If you store an activation key in a file, use only the copy under `private/`. To pass it through `PKR_VAR_product_key`, leave the `product_key` line commented out. Even `product_key = ""` overrides the environment variable.
+
+After setting `PROXMOX_TOKEN`, run the [step 4](#4-build) build command in a subshell to pass the key to just this build.
+
+```bash
+(
+  read -rs -p 'Product key > ' PKR_VAR_product_key &&
+  export PKR_VAR_product_key &&
+  sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
+)
+```
+
 - The template skips automatic activation (`SkipAutoActivation`), so clones start unactivated.
 - More on each value, on passing keys and on activation: [Build details](docs/build.ja.md#変数ファイルの詳細) (Japanese).
 
 ## 3. Media
+
+Check your VS subscription ISO against the SHA-256 for the version you downloaded. The Windows hashes below apply to evaluation media.
 
 | File | SHA-256 | Where |
 |---|---|---|
@@ -148,22 +226,37 @@ chmod 600 private/windows-server-2025.pkrvars.hcl   # it will hold a key: readab
 | `CloudbaseInitSetup_1_1_9_x64.msi` | `ffbf80515a7311ed00800276a6af7aab23b41d7acf13e79ce3d2d56844f638f7` | Packer host (the `cloudbase_init_msi` path) |
 
 - **Windows ISO:** upload it with Upload under the storage's ISO Images in the web UI. The evaluation variable files expect the original file names above (`windows-server-2022-eval.iso` and `windows-server-2019-eval.iso` for Windows Server 2022 and 2019). Packer can also upload an ISO from the Packer host at each build (`windows_iso_path`).
-- **virtio-win and Cloudbase-Init:** the two scripts in the TL;DR download from the URLs pinned in `variables.pkr.hcl` and keep a file only if its SHA-256 matches. A file already in place with the right hash is kept without a download. You can also place both files yourself.
+- **virtio-win and Cloudbase-Init** can be placed manually or fetched with the scripts below. Run them on the Packer host after `packer init .`. They download from the URLs pinned in `variables.pkr.hcl` and keep a file only if its SHA-256 matches. They skip the download if a matching file is already in place.
+
+  Only `fetch-virtio-win.sh` requires the `WindowsTemplateMedia` role from [step 1](#1-api-token). Before running it, set `PROXMOX_TOKEN` and, if needed, `SSL_CERT_FILE` as in [step 4](#4-build). Remove the role after the download.
+
+  ```bash
+  sh host/fetch-cloudbase-init.sh -var-file=private/proxmox.pkrvars.hcl
+  sh host/fetch-virtio-win.sh -var-file=private/proxmox.pkrvars.hcl
+  ```
+
 - More on the media, such as downloading with `pvesh` without the extra privilege: [Build details](docs/build.ja.md#メディアの詳細) (Japanese).
 
 ## 4. Build
 
-From the repository root:
+Run the build from the repository root. The first `-var-file` holds the Proxmox settings. To change Windows media, use the corresponding file from [step 2](#2-variable-files) as the second `-var-file`.
+
+| Windows media | Second argument | Template name |
+|---|---|---|
+| Windows Server 2025 (VS subscription) | `-var-file=private/windows-server-2025.pkrvars.hcl` | `tmpl-ws2025` |
+| Windows 11 Enterprise (VS subscription, business editions) | `-var-file=private/windows-11-enterprise.pkrvars.hcl` | `tmpl-win11` |
+| Windows Server 2025 Evaluation | `-var-file=windows-server-2025-eval.pkrvars.hcl` | `tmpl-ws2025-eval` |
+| Windows 11 Enterprise Evaluation | `-var-file=windows-11-enterprise-eval.pkrvars.hcl` | `tmpl-win11-eval` |
 
 ```bash
 packer init .
 read -rs PROXMOX_TOKEN && export PROXMOX_TOKEN   # the API token secret; not echoed, not in the shell history
-sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-server-2025-eval.pkrvars.hcl
+sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
-- For another version, swap the second variable file, for example `-var-file=windows-11-enterprise-eval.pkrvars.hcl`. Two builds at the same time need different addresses, such as `-var build_ip=192.168.56.51`.
+- Two builds at the same time need different addresses, such as `-var build_ip=192.168.56.51`.
 - If the Packer host does not trust the Proxmox API certificate, copy `/etc/pve/pve-root-ca.pem` from the node and `export SSL_CERT_FILE=<that file>` first.
-- The result is a template named `template_name`, such as `tmpl-ws2025-eval`. Its VM ID is in Packer's output and in `qm list` on the node.
+- The result is a template named `template_name`, such as `tmpl-ws2025`. Its VM ID is in Packer's output and in `qm list` on the node.
 - A Windows 11 Enterprise Evaluation past its evaluation period powers off about an hour after each start, so the build must finish before that ([Evaluation shuts down every hour](TROUBLESHOOTING.md#evaluation-shuts-down-every-hour)).
 - Checks before a build, what happens during a build, and how to keep a failed VM for inspection are in [Build details](docs/build.ja.md) (Japanese). Symptoms and what to check are in [Troubleshooting](TROUBLESHOOTING.md#build).
 
