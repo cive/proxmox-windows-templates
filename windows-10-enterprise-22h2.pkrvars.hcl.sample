@@ -1,0 +1,22 @@
+# Windows 10 Enterprise 22H2, x64 business editions volume license media.
+# Copy to private/windows-10-enterprise-22h2.pkrvars.hcl and run chmod 600.
+# Set the ISO location and check the Enterprise image index in that ISO
+# (README.md). The image order can vary between media.
+template_name             = "tmpl-win10-22h2"
+windows_iso_path          = "/srv/packer/media/windows-10-enterprise-22h2.iso"
+windows_iso_checksum      = "none" # or "sha256:" and the hash of the ISO
+windows_image_index       = 3
+windows_edition_id        = "Enterprise"
+windows_installation_type = "Client"
+windows_build_number      = "19045"
+virtio_driver_os          = "w10"
+
+# The default UI language is ja-JP. For English media:
+# ui_language = "en-US"
+
+# Microsoft's public KMS client setup key for Windows 10 Enterprise.
+# https://learn.microsoft.com/windows-server/get-started/kms-client-activation-keys
+setup_product_key = "NPPR9-FWDCX-D2C8J-H872K-2YT43"
+
+# Set the activation key in the Git-ignored copy or use PKR_VAR_product_key.
+# product_key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"

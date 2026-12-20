@@ -18,7 +18,10 @@ HOST = IMAGE / "host"
 # A sample may carry only these; a MAK belongs in a Git-ignored copy.
 PUBLIC_KMS_CLIENT_SETUP_KEYS = {
     "D764K-2NDRG-47T6Q-P8T8W-YP6DF",  # Windows Server 2025 Datacenter
-    "NPPR9-FWDCX-D2C8J-H872K-2YT43",  # Windows 11 Enterprise
+    "WX4NM-KYWYW-QJJR4-XV3QB-6VM33",  # Windows Server 2022 Datacenter
+    "WMDGN-G9PQG-XVVXX-R3X43-63DFG",  # Windows Server 2019 Datacenter
+    "NPPR9-FWDCX-D2C8J-H872K-2YT43",  # Windows 10/11 Enterprise
+    "M7XTQ-FN8P6-TTKYV-9D4CC-J462D",  # Windows 10 Enterprise LTSC 2019/2021
 }
 
 
@@ -97,14 +100,10 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
             self.assertTrue(all(value == '""' for _, value in key_lines.findall(text)), f"{path.name} sets a product key")
         # Evaluation media take no key. Set empty, a PKR_VAR_product_key exported
         # for another build cannot reach theirs: a var file wins over the environment.
-        evaluation = sorted(IMAGE.glob("*-eval.pkrvars.hcl"))
-        self.assertEqual(len(evaluation), 2)
-        for path in evaluation:
+        for path in sorted(IMAGE.glob("*-eval.pkrvars.hcl")):
             names = sorted(name for name, _ in key_lines.findall(read(path)))
             self.assertEqual(names, ["product_key", "setup_product_key"], path.name)
-        samples = sorted(IMAGE.glob("*.pkrvars.hcl.sample"))
-        self.assertEqual(len(samples), 2)
-        for path in samples:
+        for path in sorted(IMAGE.glob("*.pkrvars.hcl.sample")):
             sample = read(path)
             # A product_key line, even an empty one, would override
             # PKR_VAR_product_key (a var file wins over the environment). The
@@ -332,20 +331,72 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
         # Setup fails when the key does not match the image it installs.
         expected = {
             "windows-server-2025.pkrvars.hcl.sample": (
-                "D764K-2NDRG-47T6Q-P8T8W-YP6DF", "ServerDatacenter", "Server", "2k25", 4,
+                "D764K-2NDRG-47T6Q-P8T8W-YP6DF", "ServerDatacenter", "Server", "2k25", 4, None,
+            ),
+            "windows-server-2022.pkrvars.hcl.sample": (
+                "WX4NM-KYWYW-QJJR4-XV3QB-6VM33", "ServerDatacenter", "Server", "2k22", 4, "20348",
+            ),
+            "windows-server-2019.pkrvars.hcl.sample": (
+                "WMDGN-G9PQG-XVVXX-R3X43-63DFG", "ServerDatacenter", "Server", "2k19", 4, "17763",
             ),
             "windows-11-enterprise.pkrvars.hcl.sample": (
-                "NPPR9-FWDCX-D2C8J-H872K-2YT43", "Enterprise", "Client", "w11", 3,
+                "NPPR9-FWDCX-D2C8J-H872K-2YT43", "Enterprise", "Client", "w11", 3, None,
+            ),
+            "windows-10-enterprise-ltsc-2021.pkrvars.hcl.sample": (
+                "M7XTQ-FN8P6-TTKYV-9D4CC-J462D", "EnterpriseS", "Client", "w10", 1, "19044",
+            ),
+            "windows-10-enterprise-ltsc-2019.pkrvars.hcl.sample": (
+                "M7XTQ-FN8P6-TTKYV-9D4CC-J462D", "EnterpriseS", "Client", "w10", 1, "17763",
+            ),
+            "windows-10-enterprise-22h2.pkrvars.hcl.sample": (
+                "NPPR9-FWDCX-D2C8J-H872K-2YT43", "Enterprise", "Client", "w10", 3, "19045",
             ),
         }
         self.assertEqual(sorted(path.name for path in IMAGE.glob("*.pkrvars.hcl.sample")), sorted(expected))
-        for name, (key, edition, installation, driver, index) in expected.items():
+        for name, (key, edition, installation, driver, index, build_number) in expected.items():
             sample = read(IMAGE / name)
             self.assertTrue(assignment(sample, "setup_product_key") == f'"{key}"', f"{name}: setup_product_key")
             self.assertEqual(assignment(sample, "windows_edition_id"), f'"{edition}"', name)
             self.assertEqual(assignment(sample, "windows_installation_type"), f'"{installation}"', name)
             self.assertEqual(assignment(sample, "virtio_driver_os"), f'"{driver}"', name)
             self.assertEqual(assignment(sample, "windows_image_index"), str(index), name)
+            if build_number is not None:
+                self.assertEqual(assignment(sample, "windows_build_number"), f'"{build_number}"', name)
+
+    def test_evaluation_profiles_select_the_expected_images(self) -> None:
+        expected = {
+            "windows-server-2025-eval": ("ServerDatacenterEval", "Server", "2k25", 4, None),
+            "windows-server-2022-eval": ("ServerDatacenterEval", "Server", "2k22", 4, "20348"),
+            "windows-server-2019-eval": ("ServerDatacenterEval", "Server", "2k19", 4, "17763"),
+            "windows-11-enterprise-eval": ("EnterpriseEval", "Client", "w11", 1, None),
+        }
+        self.assertEqual(
+            sorted(path.name for path in IMAGE.glob("*-eval.pkrvars.hcl")),
+            sorted(f"{name}.pkrvars.hcl" for name in expected),
+        )
+        for name, (edition, installation, driver, index, build_number) in expected.items():
+            profile = read(IMAGE / f"{name}.pkrvars.hcl")
+            self.assertEqual(assignment(profile, "windows_edition_id"), f'"{edition}"', name)
+            self.assertEqual(assignment(profile, "windows_installation_type"), f'"{installation}"', name)
+            self.assertEqual(assignment(profile, "virtio_driver_os"), f'"{driver}"', name)
+            self.assertEqual(assignment(profile, "windows_image_index"), str(index), name)
+            if build_number is not None:
+                self.assertEqual(assignment(profile, "windows_build_number"), f'"{build_number}"', name)
+                self.assertEqual(assignment(profile, "windows_iso_file"), f'"local:iso/{name}.iso"', name)
+
+    def test_build_can_check_the_windows_release_before_sysprep(self) -> None:
+        build_number = hcl_block(self.variables, 'variable "windows_build_number"')
+        self.assertEqual(assignment(build_number, "type"), "string")
+        self.assertEqual(assignment(build_number, "default"), '""')
+        self.assertEqual(assignment(self.build, "WindowsBuildNumber"), "var.windows_build_number")
+        build_assertion = read(SCRIPTS / "Assert-WindowsBuild.ps1")
+        self.assertIn("$settings.PSObject.Properties['WindowsBuildNumber']", build_assertion)
+        self.assertRegex(
+            build_assertion,
+            r"\$null -ne \$expectedBuild -and \$expectedBuild\.Value -and\s+"
+            r"\[string\]\$version\.CurrentBuildNumber -cne \[string\]\$expectedBuild\.Value",
+        )
+        self.assertLess(self.build.index("Assert-WindowsBuild.ps1"), self.build.index("Complete-WindowsTemplate.ps1"))
 
     def test_windows_iso_is_on_proxmox_or_uploaded_from_the_packer_host(self) -> None:
         boot = hcl_block(self.source, "boot_iso {")
@@ -366,7 +417,10 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
         self.assertEqual(assignment(self.source, "cloud_init"), "true")
         self.assertEqual(assignment(self.source, "cloud_init_disk_type"), '"ide"')
         self.assertEqual(assignment(self.source, "boot"), '"order=scsi0;sata0"')
-        self.assertEqual(assignment(self.source, "os"), '"win11"')
+        self.assertEqual(
+            assignment(self.source, "os"),
+            'contains(["2k19", "w10"], var.virtio_driver_os) ? "win10" : "win11"',
+        )
         self.assertEqual(assignment(self.source, "qemu_agent"), "true")
 
     def test_every_file_the_guest_copies_is_shipped(self) -> None:

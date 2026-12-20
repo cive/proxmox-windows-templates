@@ -1,6 +1,6 @@
 # Proxmox 用 Windows テンプレート（Packer）
 
-Proxmox VE の上で、Windows Server 2025 と Windows 11 の Sysprep 済みテンプレートを [Packer](https://developer.hashicorp.com/packer) の `proxmox-iso` で作ります。Hyper-V は使いません。複製した VM は、Proxmox の Cloud-Init（`cipassword` と `ipconfig0`）で組み込み Administrator のパスワードと固定 IP を受け取り、WinRM の HTTP 5985（NTLM）で、構成管理ツール（Ansible など）からの最初の接続を待ちます（「6. 最初の接続のあとにすること」）。
+Proxmox VE の上で、Windows Server 2025・2022・2019、Windows 11 Enterprise、Windows 10 Enterprise（22H2、LTSC 2021・2019）の Sysprep 済みテンプレートを [Packer](https://developer.hashicorp.com/packer) の `proxmox-iso` で作ります。メディアに合う変数ファイルは手順 3、実際にビルドと複製を確かめた版は「確認状況」にあります。複製した VM は、Proxmox の Cloud-Init（`cipassword` と `ipconfig0`）で組み込み Administrator のパスワードと固定 IP を受け取り、WinRM の HTTP 5985（NTLM）で、構成管理ツール（Ansible など）からの最初の接続を待ちます（「6. 最初の接続のあとにすること」）。
 
 ## テンプレートの中身
 
@@ -23,7 +23,7 @@ Proxmox VE の上で、Windows Server 2025 と Windows 11 の Sysprep 済みテ�
   - `xorriso`（設定 CD を作ります）。`sudo apt install xorriso`
   - `curl`（Sysprep のあとで VM が止まるのを Proxmox の API で待ちます）
 - メディア（SHA-256 は下の表）
-  - Windows の ISO（評価版、または Visual Studio サブスクリプションのもの）
+  - Windows の ISO（評価版、またはボリュームライセンスや Visual Studio サブスクリプションのもの。手順 2）
   - [virtio-win 0.1.302](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/) の `virtio-win-0.1.302.iso`
   - [cloudbase-init 1.1.9](https://github.com/cloudbase/cloudbase-init/releases/tag/1.1.9) の `CloudbaseInitSetup_1_1_9_x64.msi`（Packer の端末に置きます）
   - virtio-win と cloudbase-init は、手順 2 のスクリプトで取得することもできます
@@ -114,6 +114,10 @@ Windows の ISO は、次のどちらかに置きます。
 
 `windows_iso_path` を書いたときは、`windows_iso_file` は使いません。
 
+Windows Server 2022 と 2019 の評価版は、Microsoft Evaluation Center から日本語の 64 ビット ISO を取得できます。手順 3 の評価版の変数ファイルをそのまま使うときは、対応する ISO を Proxmox の `local` に `windows-server-2022-eval.iso` または `windows-server-2019-eval.iso` という名前で置きます。元のファイル名や別のストレージを使うときは、変数ファイルを `private/` に写して `windows_iso_file` を合わせます。[Windows Server 2022 評価版](https://www.microsoft.com/ja-jp/evalcenter/download-windows-server-2022)・[Windows Server 2019 評価版](https://www.microsoft.com/ja-jp/evalcenter/download-windows-server-2019)
+
+Windows 10 Enterprise のサンプルには、手順 3 で選んだエディションとリリースの日本語 x64 ISO を用意します。契約で利用できるメディアは Microsoft 365 管理センターで確認できます。[ボリュームライセンス製品のダウンロード](https://learn.microsoft.com/ja-jp/microsoft-365/commerce/download-vl-products)
+
 ## 3. 変数ファイル
 
 ```bash
@@ -127,10 +131,19 @@ Windows のメディアごとの値は、別のファイルにあります。
 
 | ファイル | メディア |
 |---|---|
-| `windows-server-2025-eval.pkrvars.hcl` | Windows Server 2025 Datacenter の評価版 |
+| `windows-server-2025-eval.pkrvars.hcl` | Windows Server 2025 Datacenter（デスクトップ エクスペリエンス）の評価版 |
+| `windows-server-2022-eval.pkrvars.hcl` | Windows Server 2022 Datacenter（デスクトップ エクスペリエンス）の評価版 |
+| `windows-server-2019-eval.pkrvars.hcl` | Windows Server 2019 Datacenter（デスクトップ エクスペリエンス）の評価版 |
 | `windows-11-enterprise-eval.pkrvars.hcl` | Windows 11 Enterprise の評価版 |
-| `windows-server-2025.pkrvars.hcl.sample` | Windows Server 2025 Datacenter（ボリュームライセンス、Visual Studio サブスクリプション） |
+| `windows-server-2025.pkrvars.hcl.sample` | Windows Server 2025 Datacenter（デスクトップ エクスペリエンス）の製品版 |
+| `windows-server-2022.pkrvars.hcl.sample` | Windows Server 2022 Datacenter（デスクトップ エクスペリエンス）の製品版 |
+| `windows-server-2019.pkrvars.hcl.sample` | Windows Server 2019 Datacenter（デスクトップ エクスペリエンス）の製品版 |
 | `windows-11-enterprise.pkrvars.hcl.sample` | Windows 11 Enterprise（ボリュームライセンス、Visual Studio サブスクリプションの business editions のメディア） |
+| `windows-10-enterprise-22h2.pkrvars.hcl.sample` | Windows 10 Enterprise 22H2（一般提供チャネル、ビルド `19045`）の製品版 |
+| `windows-10-enterprise-ltsc-2021.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2021（21H2、ビルド `19044`）の製品版 |
+| `windows-10-enterprise-ltsc-2019.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2019（1809、ビルド `17763`）の製品版 |
+
+Windows 10 の ISO を選ぶときは、エディションとリリースを上の表に合わせます。22H2 の `Edition ID` は `Enterprise`、LTSC 2021 と LTSC 2019 はどちらも `EnterpriseS` です。LTSC の 2 つは、ビルド番号も確かめます。Windows 10 Enterprise 22H2 の通常のサポートは終了しています。ESU に登録したデバイスは、対象のセキュリティ更新を引き続き受け取れます。[Windows 10 のリリース情報](https://learn.microsoft.com/ja-jp/windows/release-health/release-information)・[Windows 10 の拡張セキュリティ更新プログラム（ESU）](https://learn.microsoft.com/ja-jp/windows/whats-new/extended-security-updates)
 
 評価版でないメディアは、`.sample` を `private/` に写して使います。ISO を `windows_iso_path` の場所に置き、ファイルの最後の `product_key` の行の先頭の `#` を外してキーを書けば、そのままビルドできます。その前に、イメージ番号と言語がメディアと合っているかを確かめます（下の表のあと）。
 
@@ -147,6 +160,8 @@ chmod 600 private/windows-server-2025.pkrvars.hcl
 | `windows_iso_path`、`windows_iso_file` | ISO の場所（「2. メディアの配置」） |
 | `windows_image_index` | `sources\install.wim` の中のイメージ番号 |
 | `windows_edition_id` | そのイメージの EditionID（例: `ServerDatacenter`、`Enterprise`）。入れたあとに一致しなければビルドを止めます |
+| `windows_build_number` | 更新番号を除いた OS のビルド番号（Windows Server 2022 は `20348`、Windows Server 2019 は `17763`、Windows 10 は上の表）。値を指定した場合はインストール後に照合します |
+| `virtio_driver_os` | virtio-win ISO にあるドライバーのフォルダー名。Server 2025・2022・2019 は `2k25`・`2k22`・`2k19`、Windows 11・10 は `w11`・`w10` |
 | `template_name` | テンプレートの名前 |
 | `setup_product_key`、`product_key` | プロダクトキー（下の「プロダクトキー」） |
 | `ui_language` | 表示言語。既定は `ja-JP` で、メディアに入っている言語にします。英語のメディアなら `en-US`（サンプルにコメントで書いてあります） |
@@ -163,8 +178,12 @@ Windows では、ISO をマウントして `Get-WindowsImage -ImagePath E:\sourc
 
 - `Index` を `windows_image_index` に、`Edition ID` を `windows_edition_id` に、`Installation Type` を `windows_installation_type` に書きます。EditionID が違うと、インストールが終わって Packer が接続したところでビルドが止まります
 - Windows Server は「デスクトップ エクスペリエンス」のイメージ（`Installation Type` が `Server`）を選びます。Server Core（`Server Core`）には対応していません
-- Windows 11 の business editions のメディアには複数のエディションが入っていて、並び順がメディアによって違います。サンプルのイメージ番号（3）は目安です
+- 同じエディションでも、イメージの並び順はメディアによって違います。サンプルのイメージ番号は目安です
 - `Languages` が `ja-JP` でなければ、`ui_language` をその言語にします。メディアにない言語を指定したときの動きは Microsoft の文書に書かれていないため、合わせておきます
+
+ビルド時の Proxmox のゲスト OS 種別は、Windows Server 2019 と Windows 10 が `win10`、Windows Server 2025・2022 と Windows 11 が `win11` です。どちらも、cloudbase-init が読む `configdrive2` 形式になります。[Proxmox VE のゲスト OS 種別](https://github.com/proxmox/qemu-server/blob/master/src/PVE/QemuServer.pm)・[Cloud-Init の形式](https://github.com/proxmox/qemu-server/blob/master/src/PVE/QemuServer/Cloudinit.pm)
+
+Windows Server の版とエディションごとの設定は、VMware が公開している vSphere 用 Packer の定義を参考にしています。各 ISO のイメージ番号と VirtIO のフォルダー名を変数ファイルで指定し、共通の Proxmox ビルドに渡します。[vSphere 用 Packer の Windows Server 定義](https://github.com/vmware/packer-examples-for-vsphere/tree/develop/builds/windows/server)
 
 ### プロダクトキー
 
@@ -234,10 +253,16 @@ sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-server-
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-11-enterprise-eval.pkrvars.hcl -var build_ip=192.168.56.51
 ```
 
+たとえば Windows Server 2022 の評価版をビルドするときは、2 つ目の変数ファイルを差し替えます。
+
+```bash
+sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-server-2022-eval.pkrvars.hcl
+```
+
 - `host/build.sh` は、引数をそのまま `packer build` に渡します（最後にこのフォルダーを足します）。Packer の一時ファイルを、そのビルドだけの、自分しか読めないフォルダーに作らせ、Packer が終わったら消します。一時ファイルには、応答ファイル（ビルド用のパスワードとキーが平文で入ります）を置く `packer_to_cdrom*` と、設定 CD の `packer<数字>.iso` があります。`packer build ... .` を直接実行してもビルドできますが、一時ファイルは `/tmp` に作られ、設定 CD は通常の umask（022）では端末のほかのユーザーも読める権限（644）になります（xorriso で確かめました。`host/build.sh` の中では 600）
 - Proxmox の API の証明書が端末に信頼されていない場合は、クラスターの CA（ノードの `/etc/pve/pve-root-ca.pem`）を端末に写し、`export SSL_CERT_FILE=<そのファイル>` を指定します。`proxmox_skip_tls_verify = true` は最後の手段です
 - 2 つを同時にビルドするときは、`build_ip` を別々にします
-- 評価版でないメディアでは、2 つ目の `-var-file` を、`private/` に写したメディアのファイルにします
+- 評価版でないメディアでは、2 つ目の `-var-file` を、`private/` に写したメディアのファイルにします。Windows 10 は、使う ISO に合わせて 22H2、LTSC 2021、LTSC 2019 のいずれかのファイルを渡します
 - 失敗すると、Packer は VM と設定 CD を消します。調べるために残したいときは、`-on-error=abort` を付けて実行します（`sh host/build.sh -on-error=abort -var-file=...`）
 - キーを渡したビルドを `-on-error=abort` で止めると、Proxmox の ISO 置き場に設定 CD（`packer<数字>.iso`）が残ります。中の応答ファイルにキーとビルド用のパスワードが平文で入っているので、調べ終わったら VM と一緒に消します。`packer build` を直接実行したときは、端末の `/tmp` に残った `packer_to_cdrom*` と `packer<数字>.iso` も消します。`host/build.sh` を強制終了（`kill -9`）したときは、`/tmp/pwt-packer.*` が残ります
 
@@ -339,10 +364,9 @@ Hyper-V の中の入れ子の Proxmox（「検証用の入れ子の Proxmox」�
 
 ### まだ確かめていないこと
 
-- 本番の（入れ子でない）Proxmox
+- Windows Server 2022・2019 と Windows 10 Enterprise（22H2、LTSC 2021・2019）のビルド、Sysprep、テンプレートの複製と初回起動
+- 製品版のメディア。Windows Server 2025 と Windows 11 Enterprise のサンプル、Packer の端末から ISO を送る `windows_iso_path`、`setup_product_key` と `product_key` の分け方は、`packer validate` と応答ファイルの生成までです
 - 製品版のメディア。そのためのサンプル（`*.pkrvars.hcl.sample`）、Packer の端末から ISO を送る `windows_iso_path`、`setup_product_key` と `product_key` の分け方は、`packer validate` と応答ファイルの生成までです
-- 「始める前に確かめること」。ソースと Microsoft の文書から洗い出したもので、本番の環境では試していません
-- `host/fetch-virtio-win.sh` による実際のダウンロード（`Sys.AccessNetwork` を付けた状態）と、手順 2 の `pvesh` のコマンド。確かめたのは、権限がないと HTTP 403 で止まることと、Proxmox の API をまねたローカルのサーバーでの動き（成功、照合の失敗、権限の拒否、引数の誤り、Ctrl+C）、トークンの秘密がコマンドラインに出ないことです
 - Terraform による複製
 
 ## テスト
@@ -365,3 +389,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-PowerShellSyn
 ## 検証用の入れ子の Proxmox
 
 Proxmox のない PC では、Hyper-V の中に Proxmox VE を入れ子で動かして試せます。「確認状況」の結果は、メモリ 32 GB（固定）、プロセッサ 12 個、ディスク 400 GB で、入れ子の仮想化と MAC アドレスのスプーフィングを有効にした Hyper-V の VM で得たものです。
+
+## ライセンス
+
+このリポジトリは [MIT ライセンス](LICENSE) のもとで提供します。

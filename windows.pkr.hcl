@@ -1,8 +1,7 @@
 # Builds a generalized Windows template on Proxmox VE whose clones take their
 # Administrator password and static address from Proxmox Cloud-Init and then
-# wait for a configuration tool on WinRM HTTP 5985 (README.md). One source
-# serves Windows Server 2025 and Windows 11; the per-image settings come from
-# a second -var-file.
+# wait for a configuration tool on WinRM HTTP 5985 (README.md). The Windows
+# version and media settings come from a second -var-file.
 packer {
   required_version = ">= 1.11.0"
   required_plugins {
@@ -43,6 +42,7 @@ locals {
     CloudbaseInitMsiSha256      = var.cloudbase_init_msi_sha256
     EditionId                   = var.windows_edition_id
     InstallationType            = var.windows_installation_type
+    WindowsBuildNumber          = var.windows_build_number
   }
 
   # The Windows media as the template description records it.
@@ -102,9 +102,9 @@ source "proxmox-iso" "windows" {
   ])
   tags = "proxmox-windows-templates;windows"
 
-  # ostype win11 also covers Windows Server 2022 and 2025. It makes clones use
-  # the configdrive2 cloud-init format that cloudbase-init reads.
-  os                 = "win11"
+  # Proxmox groups Server 2019 with Windows 10 and Server 2022/2025 with
+  # Windows 11. Both use configdrive2 for cloudbase-init.
+  os                 = contains(["2k19", "w10"], var.virtio_driver_os) ? "win10" : "win11"
   machine            = "q35"
   bios               = "ovmf"
   cpu_type           = var.cpu_type

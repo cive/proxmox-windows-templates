@@ -331,13 +331,24 @@ variable "windows_installation_type" {
   }
 }
 
-variable "virtio_driver_os" {
+variable "windows_build_number" {
   type        = string
-  description = "Folder of the virtio-win drivers for this Windows version: 2k25 or w11."
+  default     = ""
+  description = "Expected Windows CurrentBuildNumber without the update revision. Empty skips the comparison."
 
   validation {
-    condition     = contains(["2k25", "w11"], var.virtio_driver_os)
-    error_message = "The virtio_driver_os must be 2k25 or w11."
+    condition     = var.windows_build_number == "" || can(regex("^[1-9][0-9]*$", var.windows_build_number))
+    error_message = "The windows_build_number must be empty or a base build number such as 20348."
+  }
+}
+
+variable "virtio_driver_os" {
+  type        = string
+  description = "Folder of the virtio-win drivers for this Windows version: 2k19, 2k22, 2k25, w10, or w11."
+
+  validation {
+    condition     = contains(["2k19", "2k22", "2k25", "w10", "w11"], var.virtio_driver_os)
+    error_message = "The virtio_driver_os must be 2k19, 2k22, 2k25, w10, or w11."
   }
 }
 

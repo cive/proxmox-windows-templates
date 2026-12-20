@@ -19,13 +19,18 @@ $settings = Get-Content -LiteralPath (Join-Path $setupRoots[0] 'pwt-build.json')
     ConvertFrom-Json
 $failures = [Collections.Generic.List[string]]::new()
 
-# The image index selected the intended edition.
+# The media and image index selected the intended Windows release and edition.
 $version = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 if ([string]$version.EditionID -cne [string]$settings.EditionId) {
     $failures.Add("EditionID is $($version.EditionID), expected $($settings.EditionId).")
 }
 if ([string]$version.InstallationType -cne [string]$settings.InstallationType) {
     $failures.Add("InstallationType is $($version.InstallationType), expected $($settings.InstallationType).")
+}
+$expectedBuild = $settings.PSObject.Properties['WindowsBuildNumber']
+if ($null -ne $expectedBuild -and $expectedBuild.Value -and
+    [string]$version.CurrentBuildNumber -cne [string]$expectedBuild.Value) {
+    $failures.Add("CurrentBuildNumber is $($version.CurrentBuildNumber), expected $($expectedBuild.Value).")
 }
 
 # Proxmox reads the addresses through the guest agent.

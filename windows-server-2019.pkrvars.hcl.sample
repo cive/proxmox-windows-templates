@@ -1,0 +1,21 @@
+# Windows Server 2019 Datacenter (Desktop Experience), x64 volume license media.
+# Copy to private/windows-server-2019.pkrvars.hcl and run chmod 600 on the copy.
+# Set the ISO location and confirm the image index and language (README.md).
+template_name             = "tmpl-ws2019"
+windows_iso_path          = "/srv/packer/media/windows-server-2019.iso"
+windows_iso_checksum      = "none" # or "sha256:" and the hash of the ISO
+windows_image_index       = 4
+windows_edition_id        = "ServerDatacenter"
+windows_installation_type = "Server"
+windows_build_number      = "17763"
+virtio_driver_os          = "2k19"
+
+# The default UI language is ja-JP. For English media:
+# ui_language = "en-US"
+
+# Microsoft's public KMS client setup key for Windows Server 2019 Datacenter.
+# https://learn.microsoft.com/windows-server/get-started/kms-client-activation-keys
+setup_product_key = "WMDGN-G9PQG-XVVXX-R3X43-63DFG"
+
+# Set the activation key in the Git-ignored copy or use PKR_VAR_product_key.
+# product_key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"

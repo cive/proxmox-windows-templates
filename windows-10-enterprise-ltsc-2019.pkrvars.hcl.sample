@@ -1,0 +1,21 @@
+# Windows 10 Enterprise LTSC 2019 (1809), x64 volume license media.
+# Copy to private/windows-10-enterprise-ltsc-2019.pkrvars.hcl and run chmod 600.
+# Set the ISO location and confirm the image index and language (README.md).
+template_name             = "tmpl-win10-ltsc2019"
+windows_iso_path          = "/srv/packer/media/windows-10-enterprise-ltsc-2019.iso"
+windows_iso_checksum      = "none" # or "sha256:" and the hash of the ISO
+windows_image_index       = 1
+windows_edition_id        = "EnterpriseS"
+windows_installation_type = "Client"
+windows_build_number      = "17763"
+virtio_driver_os          = "w10"
+
+# The default UI language is ja-JP. For English media:
+# ui_language = "en-US"
+
+# Microsoft's public KMS client setup key for Windows 10 Enterprise LTSC 2019.
+# https://learn.microsoft.com/windows-server/get-started/kms-client-activation-keys
+setup_product_key = "M7XTQ-FN8P6-TTKYV-9D4CC-J462D"
+
+# Set the activation key in the Git-ignored copy or use PKR_VAR_product_key.
+# product_key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
