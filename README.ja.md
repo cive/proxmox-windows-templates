@@ -4,11 +4,17 @@
 
 手元の Windows の ISO から、[Packer](https://developer.hashicorp.com/packer) の `proxmox-iso` で、Proxmox VE 用の Sysprep 済みテンプレートを作ります。テンプレートは、Proxmox の `qm`、Web UI、Terraform などで複製して使います。複製するときに Cloud-Init で固定 IP（`ipconfig0`）と組み込み Administrator のパスワード（`cipassword`）を渡すと、複製した VM はその IP で WinRM（HTTP 5985、NTLM）の最初の接続を待ちます。
 
-対象は Windows Server 2025・2022・2019 Datacenter（デスクトップ エクスペリエンス）、Windows 11 Enterprise、Windows 10 Enterprise（22H2、LTSC 2021・2019）で、いずれも x64 です。実機で確かめた版と環境は「[確認状況](docs/test-status.ja.md)」にあります。
+対象は Windows Server 2025・2022・2019 Datacenter（デスクトップ エクスペリエンス）、Windows 11 Enterprise、Windows 10 Enterprise（22H2、LTSC 2021・2019）で、いずれも x64 です。Windows Server 2025 Datacenter には Server Core 用の設定例もあります。実機で確かめた版と環境は「[確認状況](docs/test-status.ja.md)」にあります。
 
 ## クイックスタート
 
 Visual Studio（VS）サブスクリプションで入手した Windows Server 2025 の日本語 x64 ISO から、Datacenter（デスクトップ エクスペリエンス）のテンプレート `tmpl-ws2025` を作ります。この例では、Proxmox VE 9 の `local` に ISO を、`local-lvm` に VM のディスクを置きます。
+
+**先に設定だけ試す場合**は、Packer 1.11 以上と `curl` がある Linux 端末で、リポジトリ直下から次を実行します。デスクトップ エクスペリエンス、Server Core、Windows 11 Enterprise の [3 種類の設定](#3-種類の設定をまとめて検証する) を、Windows ISO や API トークンなしで検証できます。
+
+```bash
+sh host/validate-profiles.sh --samples
+```
 
 **評価版から切り替える場合**は、`private/proxmox.pkrvars.hcl` をそのまま使い、「[Windows の ISO に合わせる](#windows-の-iso-に合わせる)」から始めます。ビルド時に 2 つ目の `-var-file` を `windows-server-2025-eval.pkrvars.hcl` から `private/windows-server-2025.pkrvars.hcl` に変えます。
 
@@ -72,7 +78,7 @@ read -rs -p 'Token > ' PROXMOX_TOKEN && export PROXMOX_TOKEN
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
-ビルドが成功したら、Proxmox のノードで `qm list` を実行し、`tmpl-ws2025` の VM ID を確認します。その ID で[テンプレートを複製](#5-テンプレートの使い方)し、初回起動の前に `ipconfig0` と `cipassword` を設定します。Windows 11 Enterprise や評価版への切り替えは「[4. ビルド](#4-ビルド)」の表を参照してください。
+ビルドが成功したら、Proxmox のノードで `qm list` を実行し、`tmpl-ws2025` の VM ID を確認します。その ID で[テンプレートを複製](#5-テンプレートの使い方)し、初回起動の前に `ipconfig0` と `cipassword` を設定します。Server Core、Windows 11 Enterprise、評価版への切り替えは「[4. ビルド](#4-ビルド)」の表を参照してください。
 
 ## 環境に合わせる値
 
@@ -153,6 +159,7 @@ Windows のメディアごとの値は、2 つ目の変数ファイルにあり�
 | `windows-server-2019-eval.pkrvars.hcl` | Windows Server 2019 Datacenter（デスクトップ エクスペリエンス）の評価版 |
 | `windows-11-enterprise-eval.pkrvars.hcl` | Windows 11 Enterprise の評価版 |
 | `windows-server-2025.pkrvars.hcl.sample` | Windows Server 2025 Datacenter（デスクトップ エクスペリエンス）。Visual Studio サブスクリプション、ボリュームライセンスのメディア |
+| `windows-server-2025-core.pkrvars.hcl.sample` | Windows Server 2025 Datacenter（Server Core）。Visual Studio サブスクリプション、ボリュームライセンスのメディア |
 | `windows-server-2022.pkrvars.hcl.sample` | Windows Server 2022 Datacenter（デスクトップ エクスペリエンス）の製品版 |
 | `windows-server-2019.pkrvars.hcl.sample` | Windows Server 2019 Datacenter（デスクトップ エクスペリエンス）の製品版 |
 | `windows-11-enterprise.pkrvars.hcl.sample` | Windows 11 Enterprise（ボリュームライセンス、Visual Studio サブスクリプションの business editions のメディア） |
@@ -160,20 +167,13 @@ Windows のメディアごとの値は、2 つ目の変数ファイルにあり�
 | `windows-10-enterprise-ltsc-2021.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2021（21H2、ビルド `19044`）の製品版 |
 | `windows-10-enterprise-ltsc-2019.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2019（1809、ビルド `17763`）の製品版 |
 
-製品版は、対応する `.sample` を `private/` にコピーし、末尾の `.sample` を外します。[Windows Server 2025 の例](#windows-の-iso-に合わせる)と同じように、Windows 11 Enterprise では次のファイルを用意します。
-
-```bash
-cp -n windows-11-enterprise.pkrvars.hcl.sample private/windows-11-enterprise.pkrvars.hcl
-chmod 600 private/windows-11-enterprise.pkrvars.hcl
-```
-
-評価版は、[3. メディア](#3-メディア) のとおりに ISO を置き、`-eval.pkrvars.hcl` をそのまま使います。このファイルは評価版の Edition ID を指定し、両方のキーを空に固定しています。
+製品版は、対応する `.sample` を `private/` にコピーし、末尾の `.sample` を外します。評価版は、[3. メディア](#3-メディア) のとおりに ISO を置き、`-eval.pkrvars.hcl` をそのまま使います。このファイルは評価版の Edition ID を指定し、両方のキーを空に固定しています。
 
 | 変数 | 内容 |
 |---|---|
 | `windows_iso_path` か `windows_iso_file` | ISO の場所。Packer の端末のパス（ビルドのたびに Proxmox へ送ります）か、Proxmox の `<ストレージ>:iso/<ファイル名>` |
 | `windows_image_index` | `sources/install.wim` の中のイメージ番号 |
-| `windows_edition_id`、`windows_installation_type` | そのイメージの EditionID とインストールの種類（`Server` か `Client`）。入れたあとの Windows と違えば、ビルドを止めます |
+| `windows_edition_id`、`windows_installation_type` | そのイメージの EditionID とインストールの種類（`Server`、`Server Core`、`Client`）。入れたあとの Windows と違えば、ビルドを止めます |
 | `windows_build_number` | 入れたあとに照合するビルド番号（省略可） |
 | `virtio_driver_os` | virtio-win のドライバーのフォルダー（`2k25`、`2k22`、`2k19`、`w11`、`w10`） |
 | `template_name` | テンプレートの名前 |
@@ -195,7 +195,29 @@ sudo umount /mnt
 | VS サブスクリプションの ISO | Edition ID | Installation Type |
 |---|---|---|
 | Windows Server 2025 Datacenter（デスクトップ エクスペリエンス） | `ServerDatacenter` | `Server` |
+| Windows Server 2025 Datacenter（Server Core） | `ServerDatacenter` | `Server Core` |
 | Windows 11 Enterprise（business editions） | `Enterprise` | `Client` |
+
+### 3 種類の設定をまとめて検証する
+
+まず [Proxmox の設定](#linux-端末で-packer-を設定する) を用意します。次のコマンドは `private/` にまだないファイルだけを作ります。
+
+```bash
+for profile in windows-server-2025 windows-server-2025-core windows-11-enterprise; do
+  file="$profile.pkrvars.hcl"
+  test -e "private/$file" || install -m 600 "$file.sample" "private/$file"
+done
+```
+
+各ファイルの [ISO の場所](#windows-の-iso-に合わせる)、イメージ番号、言語を確認します。Datacenter の 2 種類が同じ ISO に入っていれば、同じ ISO を指定できます。サンプルの `windows_image_index` はデスクトップ エクスペリエンスが `4`、Server Core が `3` です。実際の番号は `wiminfo` で確かめます。
+
+```bash
+sh host/validate-profiles.sh --private
+```
+
+`--samples` はサンプルの一時コピー、`--private` は用意した 3 ファイルと `private/proxmox.pkrvars.hcl` を使います。どちらも初回にプラグインと Cloudbase-Init の MSI を取得し、ダミートークンで `packer validate` を実行します。環境変数のプロダクトキーは使いません。
+
+3 件とも `The configuration is valid.` と出れば設定検証は成功です。サンプルでは Windows ISO のチェックサムが `none` のため警告が出ます。Windows ISO の中身、Proxmox への接続・権限、実際のビルドは別途確認します。
 
 ### 認証用キーの渡し方
 
@@ -243,7 +265,8 @@ VS サブスクリプションの Windows ISO は、ダウンロードした版�
 
 | Windows のメディア | 2 つ目の引数 | テンプレート名 |
 |---|---|---|
-| Windows Server 2025（VS サブスクリプション） | `-var-file=private/windows-server-2025.pkrvars.hcl` | `tmpl-ws2025` |
+| Windows Server 2025 Datacenter（デスクトップ エクスペリエンス） | `-var-file=private/windows-server-2025.pkrvars.hcl` | `tmpl-ws2025` |
+| Windows Server 2025 Datacenter（Server Core） | `-var-file=private/windows-server-2025-core.pkrvars.hcl` | `tmpl-ws2025-core` |
 | Windows 11 Enterprise（VS サブスクリプション、business editions） | `-var-file=private/windows-11-enterprise.pkrvars.hcl` | `tmpl-win11` |
 | Windows Server 2025 評価版 | `-var-file=windows-server-2025-eval.pkrvars.hcl` | `tmpl-ws2025-eval` |
 | Windows 11 Enterprise 評価版 | `-var-file=windows-11-enterprise-eval.pkrvars.hcl` | `tmpl-win11-eval` |
@@ -254,7 +277,7 @@ read -rs PROXMOX_TOKEN && export PROXMOX_TOKEN   # トークンの秘密。画�
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
-- 2 つを同時にビルドするときは、`-var build_ip=192.168.56.51` のように別のアドレスにします
+- 同じ `build_ip` を使うときや、同名の ISO を端末から送るときは、1 つずつビルドします。同時にビルドする場合は、それぞれに別の IP を指定し、共通の ISO は先に Proxmox に置いて `windows_iso_file` で参照します
 - 端末が Proxmox の API の証明書を信頼していないときは、ノードの `/etc/pve/pve-root-ca.pem` を端末に写し、`export SSL_CERT_FILE=<そのファイル>` を設定してから実行します
 - 終わると、`template_name`（例: `tmpl-ws2025`）のテンプレートができます。VM ID は、Packer の出力か、ノードの `qm list` で確かめます
 - Windows 11 Enterprise の評価版は、評価期間が終わっていると、起動から約 1 時間で電源が切れます。ビルドはその前に終える必要があります（[評価版の毎時シャットダウン](TROUBLESHOOTING.ja.md#評価版の毎時シャットダウン)）

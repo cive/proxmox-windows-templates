@@ -94,6 +94,7 @@ chmod 600 private/windows-server-2025.pkrvars.hcl
 | `windows_iso_path`、`windows_iso_file` | ISO の場所（「[メディアの詳細](#メディアの詳細)」） |
 | `windows_image_index` | `sources\install.wim` の中のイメージ番号 |
 | `windows_edition_id` | そのイメージの EditionID（例: `ServerDatacenter`、`Enterprise`）。入れたあとに一致しなければビルドを止めます |
+| `windows_installation_type` | インストールの種類（`Server`、`Server Core`、`Client`）。インストール後の Windows と照合します |
 | `windows_build_number` | 更新番号を除いた OS のビルド番号（Windows Server 2022 は `20348`、Windows Server 2019 は `17763`、Windows 10 は README の手順 2 の表）。値を指定した場合はインストール後に照合します |
 | `virtio_driver_os` | virtio-win ISO にあるドライバーのフォルダー名。Server 2025・2022・2019 は `2k25`・`2k22`・`2k19`、Windows 11・10 は `w11`・`w10` |
 | `template_name` | テンプレートの名前 |
@@ -111,7 +112,7 @@ sudo umount /mnt
 Windows では、ISO をマウントして `Get-WindowsImage -ImagePath E:\sources\install.wim -Index 4` で確かめられます。
 
 - `Index` を `windows_image_index` に、`Edition ID` を `windows_edition_id` に、`Installation Type` を `windows_installation_type` に書きます。EditionID が違うと、インストールが終わって Packer が接続したところでビルドが止まります
-- Windows Server は「デスクトップ エクスペリエンス」のイメージ（`Installation Type` が `Server`）を選びます。Server Core（`Server Core`）には対応していません
+- Windows Server 2025 Datacenter の製品版では、[デスクトップ エクスペリエンスと Server Core](https://learn.microsoft.com/windows-server/get-started/install-options-server-core-desktop-experience) のどちらも `Edition ID` が `ServerDatacenter` です。`Installation Type` が `Server` なら `windows-server-2025.pkrvars.hcl.sample`、`Server Core` なら `windows-server-2025-core.pkrvars.hcl.sample` を使います。後者は GUI のない構成です。どちらも `windows_image_index` でイメージを選び、Sysprep の前に `scripts/Assert-WindowsBuild.ps1` がインストールの種類を照合します
 - 同じエディションでも、イメージの並び順はメディアによって違います。サンプルのイメージ番号は目安です
 - `Languages` が `ja-JP` でなければ、`ui_language` をその言語にします。メディアにない言語を指定したときの動きは Microsoft の文書に書かれていないため、合わせておきます
 

@@ -1,0 +1,23 @@
+# Windows Server 2025 Datacenter (Server Core), x64 Visual Studio subscription
+# or volume license media. Copy to private/windows-server-2025-core.pkrvars.hcl
+# and run chmod 600 on the copy. Check the ISO with wiminfo (README.md).
+# Both Datacenter installation options can share the same ISO. Select the
+# index with Edition ID "ServerDatacenter" and Installation Type "Server Core".
+
+template_name             = "tmpl-ws2025-core"
+windows_iso_path          = "/srv/packer/media/windows-server-2025.iso"
+windows_iso_checksum      = "none" # or "sha256:" and the hash of the ISO
+windows_image_index       = 3
+windows_edition_id        = "ServerDatacenter"
+windows_installation_type = "Server Core"
+virtio_driver_os          = "2k25"
+
+# The default UI language is ja-JP. For English media:
+# ui_language = "en-US"
+
+# Microsoft's public KMS client setup key for Windows Server 2025 Datacenter.
+# https://learn.microsoft.com/windows-server/get-started/kms-client-activation-keys
+setup_product_key = "D764K-2NDRG-47T6Q-P8T8W-YP6DF"
+
+# Set the activation key in the Git-ignored copy or use PKR_VAR_product_key.
+# product_key = "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"

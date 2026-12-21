@@ -323,11 +323,11 @@ variable "windows_edition_id" {
 
 variable "windows_installation_type" {
   type        = string
-  description = "InstallationType the installed image must report: Server or Client."
+  description = "InstallationType the installed image must report: Server (Desktop Experience), Server Core, or Client."
 
   validation {
-    condition     = contains(["Server", "Client"], var.windows_installation_type)
-    error_message = "The windows_installation_type must be Server or Client (Server Core is not supported)."
+    condition     = contains(["Server", "Server Core", "Client"], var.windows_installation_type)
+    error_message = "The windows_installation_type must be Server, Server Core, or Client."
   }
 }
 

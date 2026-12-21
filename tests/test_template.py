@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import subprocess
+import tempfile
 import unittest
 
 
@@ -333,6 +335,9 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
             "windows-server-2025.pkrvars.hcl.sample": (
                 "D764K-2NDRG-47T6Q-P8T8W-YP6DF", "ServerDatacenter", "Server", "2k25", 4, None,
             ),
+            "windows-server-2025-core.pkrvars.hcl.sample": (
+                "D764K-2NDRG-47T6Q-P8T8W-YP6DF", "ServerDatacenter", "Server Core", "2k25", 3, None,
+            ),
             "windows-server-2022.pkrvars.hcl.sample": (
                 "WX4NM-KYWYW-QJJR4-XV3QB-6VM33", "ServerDatacenter", "Server", "2k22", 4, "20348",
             ),
@@ -362,6 +367,79 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
             self.assertEqual(assignment(sample, "windows_image_index"), str(index), name)
             if build_number is not None:
                 self.assertEqual(assignment(sample, "windows_build_number"), f'"{build_number}"', name)
+
+    def test_subscription_samples_map_two_isos_to_three_template_names(self) -> None:
+        desktop = read(IMAGE / "windows-server-2025.pkrvars.hcl.sample")
+        core = read(IMAGE / "windows-server-2025-core.pkrvars.hcl.sample")
+        client = read(IMAGE / "windows-11-enterprise.pkrvars.hcl.sample")
+        self.assertEqual(assignment(desktop, "template_name"), '"tmpl-ws2025"')
+        self.assertEqual(assignment(core, "template_name"), '"tmpl-ws2025-core"')
+        self.assertEqual(assignment(client, "template_name"), '"tmpl-win11"')
+        self.assertEqual(assignment(core, "windows_iso_path"), assignment(desktop, "windows_iso_path"))
+        self.assertNotEqual(assignment(client, "windows_iso_path"), assignment(desktop, "windows_iso_path"))
+
+    def test_profile_validator_checks_all_three_even_when_core_fails(self) -> None:
+        profiles = ["windows-server-2025", "windows-server-2025-core", "windows-11-enterprise"]
+        # Run without downloads, private settings or the Packer plugin.
+        # The stub rejects unexpected commands and fails the Core validation.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "host").mkdir()
+            (root / "host/validate-profiles.sh").write_text(read(HOST / "validate-profiles.sh"))
+            (root / "host/fetch-cloudbase-init.sh").write_text("exit 0\n")
+            for sample in ["proxmox.pkrvars.hcl.example", *(f"{p}.pkrvars.hcl.sample" for p in profiles)]:
+                (root / sample).write_text(read(IMAGE / sample))
+            packer = root / "packer"
+            packer.write_text(
+                """#!/bin/sh
+set -eu
+test "$PROXMOX_TOKEN" = 00000000-0000-0000-0000-000000000000
+test -z "${PKR_VAR_product_key:-}"
+if [ "$1" = init ]; then exit 0; fi
+test "$1" = validate
+test -r "${2#-var-file=}"
+file=${3#-var-file=}
+test -r "$file"
+basename "$file" .pkrvars.hcl >> checked
+case "$file" in *-core.pkrvars.hcl) exit 1 ;; esac
+"""
+            )
+            packer.chmod(0o700)
+            env = {
+                "PATH": f"{tmp}:{os.environ['PATH']}",
+                "TMPDIR": tmp,
+                "PROXMOX_TOKEN": "unused",
+                "PKR_VAR_product_key": "unused",
+            }
+            result = subprocess.run(
+                ["sh", "host/validate-profiles.sh", "--samples"], cwd=root, env=env, text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(read(root / "checked").splitlines(), profiles)
+            self.assertIn("windows-server-2025-core", result.stderr)
+            self.assertFalse((root / "private").exists())
+            self.assertFalse(list(root.glob("pwt-validate.*")))
+
+    def test_setup_selects_the_image_and_the_guest_checks_its_installation_type(self) -> None:
+        # Both Datacenter images have the same EditionID and setup key. The
+        # index selects the image and InstallationType catches a wrong index.
+        variable = hcl_block(self.variables, 'variable "windows_installation_type"')
+        condition = assignment(variable, "condition")
+        self.assertRegex(condition, r"^contains\(\[.*\],\s*var\.windows_installation_type\)$")
+        self.assertCountEqual(re.findall(r'"([^"]+)"', condition), ["Server", "Server Core", "Client"])
+        answer = hcl_block(self.build, 'local "autounattend"')
+        self.assertEqual(assignment(answer, "image_index"), "var.windows_image_index")
+        self.assertRegex(self.autounattend, r"<Key>/IMAGE/INDEX</Key>\s*<Value>\$\{image_index\}</Value>")
+        settings = hcl_block(self.build, "guest_settings =")
+        self.assertEqual(assignment(settings, "InstallationType"), "var.windows_installation_type")
+        self.assertEqual(assignment(self.source, '"pwt-build.json"'), "jsonencode(local.guest_settings)")
+        assertion = read(SCRIPTS / "Assert-WindowsBuild.ps1")
+        self.assertRegex(
+            assertion,
+            r"if \(\[string\]\$version\.InstallationType -cne \[string\]\$settings\.InstallationType\) \{\s*"
+            r"\$failures\.Add\(",
+        )
+        self.assertRegex(assertion, r"if \(\$failures\.Count -ne 0\) \{\s*throw\b")
 
     def test_evaluation_profiles_select_the_expected_images(self) -> None:
         expected = {

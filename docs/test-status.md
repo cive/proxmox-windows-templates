@@ -145,9 +145,13 @@ A Windows 11 Enterprise evaluation template was built with `disable_smart_app_co
 
 The clones' `SoftwareLicensingProduct` showed `Name` `Windows(R), EnterpriseEval edition`, `LicenseStatus` 5 (Notification) and `GracePeriodRemaining` 0. The clones were destroyed within an hour of their start, so the hourly shutdown itself was not observed in these checks.
 
+## Configuration checks for licensed Windows Server 2025 and Windows 11 media
+
+Both `sh host/validate-profiles.sh --samples` and `sh host/validate-profiles.sh --private` passed `packer validate` for Windows Server 2025 Datacenter (Desktop Experience and Server Core) and Windows 11 Enterprise. The `--private` run used temporary settings that referenced ISO files on Proxmox. These checks used no Windows ISO or live Proxmox node. See [Validate all three profiles](../README.md#validate-all-three-profiles).
+
 ## Not tested
 
-- Windows Server 2022 and 2019, and Windows 10 Enterprise (22H2, LTSC 2021 and 2019): build, Sysprep, cloning and first boot.
+- Build, Sysprep, cloning and first boot for Windows Server 2025 Datacenter Server Core, Windows Server 2022 and 2019, and Windows 10 Enterprise (22H2, LTSC 2021 and 2019).
 - Building from Visual Studio subscription media (such as Windows 11 Enterprise business editions) or volume license media. The samples (`*.pkrvars.hcl.sample`), uploading the ISO from the Packer host (`windows_iso_path`), and the split between `setup_product_key` and `product_key` are checked only up to `packer validate` and the generated answer file.
 - Activation with a product key, such as a MAK, KMS or a Visual Studio subscription key. This is a separate item from building with that media. The template skips automatic activation (`SkipAutoActivation`), and activation is described only in [Build details](build.ja.md#プロダクトキー) (Japanese).
 - Clones with two or more NICs, bridges other than `vmbr0`, VLAN tags, DHCP, and linked clones.
@@ -183,4 +187,4 @@ terraform -chdir=docs/examples/terraform init
 terraform -chdir=docs/examples/terraform validate
 ```
 
-As of 2026-12-20, `tests/test_template.py` (22 tests), `packer fmt -check .`, the PowerShell 5.1 parser check (8 files), and `fmt -check` and `validate` of the Terraform sample all pass.
+The PowerShell 5.1 parser check (8 files) and the Terraform sample's `fmt -check` and `validate` passed on 2026-12-20. After adding the Server Core sample, `tests/test_template.py` (25 tests) and `packer fmt -check .` passed.

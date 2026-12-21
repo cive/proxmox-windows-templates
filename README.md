@@ -4,11 +4,17 @@
 
 [Packer](https://developer.hashicorp.com/packer) builds a Sysprep-generalized Windows template for Proxmox VE from your own ISO, with the `proxmox-iso` builder. You clone the template with `qm`, the web UI, Terraform or another tool. When a clone gets a static IP (`ipconfig0`) and a password for the built-in Administrator (`cipassword`) through Proxmox Cloud-Init, it waits at that IP for the first WinRM connection (HTTP 5985, NTLM).
 
-Supported: Windows Server 2025, 2022 and 2019 Datacenter (Desktop Experience), Windows 11 Enterprise, and Windows 10 Enterprise 22H2, LTSC 2021 and LTSC 2019, all x64. The versions and the environment tested on real hardware are listed in [Test status](docs/test-status.md).
+The x64 templates cover Windows Server 2025, 2022 and 2019 Datacenter (Desktop Experience), Windows 11 Enterprise, and Windows 10 Enterprise 22H2, LTSC 2021 and LTSC 2019. A Server Core sample is also available for Windows Server 2025 Datacenter. The versions and the environment tested on real hardware are listed in [Test status](docs/test-status.md).
 
 ## Quick Start
 
 Use the Japanese x64 Windows Server 2025 ISO from your Visual Studio (VS) subscription to build `tmpl-ws2025`, a Datacenter template with Desktop Experience. This example uses Proxmox VE 9 with `local` for ISO images and `local-lvm` for VM disks.
+
+**To check the settings first**, run this command from the repository root on a Linux host with Packer 1.11 or later and `curl`. It [validates all three profiles](#validate-all-three-profiles) without a Windows ISO or API token. The profiles cover Desktop Experience, Server Core and Windows 11 Enterprise.
+
+```bash
+sh host/validate-profiles.sh --samples
+```
 
 **Switching from Evaluation?** Keep `private/proxmox.pkrvars.hcl` and start at [Configure the Windows ISO](#configure-the-windows-iso). In the build command, change the second `-var-file` from `windows-server-2025-eval.pkrvars.hcl` to `private/windows-server-2025.pkrvars.hcl`.
 
@@ -72,7 +78,7 @@ If the host does not trust the Proxmox API certificate, set `SSL_CERT_FILE` as d
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
-Once the build succeeds, run `qm list` on the Proxmox node and find the VM ID of `tmpl-ws2025`. Use that ID to [clone the template](#5-using-the-template) and set `ipconfig0` and `cipassword` before the clone's first boot. To switch to Windows 11 Enterprise or evaluation media, see the table in [4. Build](#4-build).
+Once the build succeeds, run `qm list` on the Proxmox node and find the VM ID of `tmpl-ws2025`. Use that ID to [clone the template](#5-using-the-template) and set `ipconfig0` and `cipassword` before the clone's first boot. To switch to Server Core, Windows 11 Enterprise or evaluation media, see the table in [4. Build](#4-build).
 
 ## Values to adapt
 
@@ -153,6 +159,7 @@ The values for each Windows media are in a second variable file, which you pass 
 | `windows-server-2019-eval.pkrvars.hcl` | Windows Server 2019 Datacenter (Desktop Experience) Evaluation |
 | `windows-11-enterprise-eval.pkrvars.hcl` | Windows 11 Enterprise Evaluation |
 | `windows-server-2025.pkrvars.hcl.sample` | Windows Server 2025 Datacenter (Desktop Experience), Visual Studio subscription or volume license media |
+| `windows-server-2025-core.pkrvars.hcl.sample` | Windows Server 2025 Datacenter (Server Core), Visual Studio subscription or volume license media |
 | `windows-server-2022.pkrvars.hcl.sample` | Windows Server 2022 Datacenter (Desktop Experience), licensed media |
 | `windows-server-2019.pkrvars.hcl.sample` | Windows Server 2019 Datacenter (Desktop Experience), licensed media |
 | `windows-11-enterprise.pkrvars.hcl.sample` | Windows 11 Enterprise, volume license or Visual Studio subscription (business editions) media |
@@ -160,20 +167,13 @@ The values for each Windows media are in a second variable file, which you pass 
 | `windows-10-enterprise-ltsc-2021.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2021 (21H2, build `19044`), licensed media |
 | `windows-10-enterprise-ltsc-2019.pkrvars.hcl.sample` | Windows 10 Enterprise LTSC 2019 (1809, build `17763`), licensed media |
 
-For licensed media, copy the matching sample to `private/` and drop the `.sample` suffix. For Windows 11 Enterprise, follow the same pattern as the [Windows Server 2025 example](#configure-the-windows-iso).
-
-```bash
-cp -n windows-11-enterprise.pkrvars.hcl.sample private/windows-11-enterprise.pkrvars.hcl
-chmod 600 private/windows-11-enterprise.pkrvars.hcl
-```
-
-For evaluation media, place the ISO as described in [3. Media](#3-media) and use the corresponding `-eval.pkrvars.hcl` file as supplied. It selects the evaluation Edition ID and sets both keys to empty strings.
+For licensed media, copy the matching sample to `private/` and drop the `.sample` suffix. For evaluation media, place the ISO as described in [3. Media](#3-media) and use the corresponding `-eval.pkrvars.hcl` file as supplied. It selects the evaluation Edition ID and sets both keys to empty strings.
 
 | Variable | Meaning |
 |---|---|
 | `windows_iso_path` or `windows_iso_file` | The ISO: a path on the Packer host (uploaded at each build), or `<storage>:iso/<file>` on Proxmox. |
 | `windows_image_index` | Index of the image in `sources/install.wim`. |
-| `windows_edition_id`, `windows_installation_type` | The image's Edition ID and installation type (`Server` or `Client`). The build stops if the installed Windows reports others. |
+| `windows_edition_id`, `windows_installation_type` | The image's Edition ID and installation type (`Server`, `Server Core` or `Client`). The build stops if the installed Windows reports different values. |
 | `windows_build_number` | Optional build number to check after installation. |
 | `virtio_driver_os` | The virtio-win driver folder: `2k25`, `2k22`, `2k19`, `w11` or `w10`. |
 | `template_name` | Name of the template. |
@@ -195,7 +195,29 @@ Find the image that matches the row below for your ISO. Set `windows_image_index
 | VS subscription ISO | Edition ID | Installation Type |
 |---|---|---|
 | Windows Server 2025 Datacenter (Desktop Experience) | `ServerDatacenter` | `Server` |
+| Windows Server 2025 Datacenter (Server Core) | `ServerDatacenter` | `Server Core` |
 | Windows 11 Enterprise (business editions) | `Enterprise` | `Client` |
+
+### Validate all three profiles
+
+First [configure the Proxmox connection](#configure-packer-on-the-linux-host). The following loop creates only the files missing from `private/`.
+
+```bash
+for profile in windows-server-2025 windows-server-2025-core windows-11-enterprise; do
+  file="$profile.pkrvars.hcl"
+  test -e "private/$file" || install -m 600 "$file.sample" "private/$file"
+done
+```
+
+Check the [ISO location](#configure-the-windows-iso), image index and language in each file. Both Datacenter profiles can use the same ISO if it contains both images. The samples use `windows_image_index` of `4` for Desktop Experience and `3` for Server Core. Check the actual indices with `wiminfo`.
+
+```bash
+sh host/validate-profiles.sh --private
+```
+
+`--samples` uses temporary copies of the samples. `--private` uses the three files above and `private/proxmox.pkrvars.hcl`. Both modes fetch the plugin and Cloudbase-Init MSI on first use and run `packer validate` with a dummy token. They ignore product keys in environment variables.
+
+Look for `The configuration is valid.` for all three profiles. The samples trigger a warning because the Windows ISO checksum is set to `none`. Check the Windows ISO contents, Proxmox connectivity, permissions and actual builds separately.
 
 ### Supply an activation key
 
@@ -243,7 +265,8 @@ Run the build from the repository root. The first `-var-file` holds the Proxmox 
 
 | Windows media | Second argument | Template name |
 |---|---|---|
-| Windows Server 2025 (VS subscription) | `-var-file=private/windows-server-2025.pkrvars.hcl` | `tmpl-ws2025` |
+| Windows Server 2025 Datacenter (Desktop Experience) | `-var-file=private/windows-server-2025.pkrvars.hcl` | `tmpl-ws2025` |
+| Windows Server 2025 Datacenter (Server Core) | `-var-file=private/windows-server-2025-core.pkrvars.hcl` | `tmpl-ws2025-core` |
 | Windows 11 Enterprise (VS subscription, business editions) | `-var-file=private/windows-11-enterprise.pkrvars.hcl` | `tmpl-win11` |
 | Windows Server 2025 Evaluation | `-var-file=windows-server-2025-eval.pkrvars.hcl` | `tmpl-ws2025-eval` |
 | Windows 11 Enterprise Evaluation | `-var-file=windows-11-enterprise-eval.pkrvars.hcl` | `tmpl-win11-eval` |
@@ -254,7 +277,7 @@ read -rs PROXMOX_TOKEN && export PROXMOX_TOKEN   # the API token secret; not ech
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
-- Two builds at the same time need different addresses, such as `-var build_ip=192.168.56.51`.
+- Run builds one at a time when reusing `build_ip` or uploading the same ISO from the Packer host. For concurrent builds, assign distinct IPs and upload any shared ISO to Proxmox in advance so both builds can use `windows_iso_file`.
 - If the Packer host does not trust the Proxmox API certificate, copy `/etc/pve/pve-root-ca.pem` from the node and `export SSL_CERT_FILE=<that file>` first.
 - The result is a template named `template_name`, such as `tmpl-ws2025`. Its VM ID is in Packer's output and in `qm list` on the node.
 - A Windows 11 Enterprise Evaluation past its evaluation period powers off about an hour after each start, so the build must finish before that ([Evaluation shuts down every hour](TROUBLESHOOTING.md#evaluation-shuts-down-every-hour)).

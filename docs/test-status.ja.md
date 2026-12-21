@@ -145,9 +145,13 @@ IP を確かめた直後の `qm guest exec` は `got timeout` で失敗し、そ
 
 クローンの `SoftwareLicensingProduct` は、`Name` が `Windows(R), EnterpriseEval edition`、`LicenseStatus` が 5（Notification）、`GracePeriodRemaining` が 0 でした。クローンは起動から 1 時間以内に消したため、毎時シャットダウンそのものは、この確認では見ていません。
 
+## Windows Server 2025 と Windows 11 の製品版の設定検証
+
+Windows Server 2025 Datacenter（デスクトップ エクスペリエンス、Server Core）と Windows 11 Enterprise の 3 種類で `sh host/validate-profiles.sh --samples` と `sh host/validate-profiles.sh --private` を実行し、全件で `packer validate` が成功しました。`--private` では、一時ディレクトリに作った設定で Proxmox 上の ISO を指定しました。Windows ISO や実機は使っていません。[実行手順](../README.ja.md#3-種類の設定をまとめて検証する)
+
 ## まだ確かめていないこと
 
-- Windows Server 2022・2019 と Windows 10 Enterprise（22H2、LTSC 2021・2019）のビルド、Sysprep、テンプレートの複製と初回起動
+- Windows Server 2025 Datacenter の Server Core、Windows Server 2022・2019、Windows 10 Enterprise（22H2、LTSC 2021・2019）のビルド、Sysprep、テンプレートの複製と初回起動
 - Visual Studio サブスクリプションで配布される ISO（Windows 11 Enterprise の business editions のメディアなど）と、ボリューム ライセンスの ISO からのビルド。サンプル（`*.pkrvars.hcl.sample`）、Packer の端末から ISO を送る `windows_iso_path`、`setup_product_key` と `product_key` の分け方は、`packer validate` と応答ファイルの生成までです
 - ライセンス認証（MAK、KMS、Visual Studio サブスクリプションのキー）。上のビルドとは別の項目です。テンプレートは自動の認証を止めていて（`SkipAutoActivation`）、認証の方法は「[ビルドの詳細](build.ja.md#プロダクトキー)」に書いた説明だけです
 - NIC が 2 枚以上のクローン、`vmbr0` 以外のブリッジ、VLAN タグ、DHCP、リンク クローン
@@ -183,4 +187,4 @@ terraform -chdir=docs/examples/terraform init
 terraform -chdir=docs/examples/terraform validate
 ```
 
-2026-12-20 の時点で、`tests/test_template.py`（22 件）、`packer fmt -check .`、PowerShell 5.1 の構文解析（8 ファイル）、Terraform のサンプルの `fmt -check` と `validate` は、すべて通っています。
+2026-12-20 に PowerShell 5.1 の構文解析（8 ファイル）と Terraform のサンプルの `fmt -check` と `validate` が通りました。Server Core の設定例を追加したあと、`tests/test_template.py`（25 件）と `packer fmt -check .` が通りました。
