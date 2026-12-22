@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -476,6 +477,112 @@ case "$file" in *-core.pkrvars.hcl) exit 1 ;; esac
         )
         self.assertLess(self.build.index("Assert-WindowsBuild.ps1"), self.build.index("Complete-WindowsTemplate.ps1"))
 
+    @unittest.skipUnless(shutil.which("packer"), "Packer is needed to expand dynamic provisioners")
+    def test_packer_expands_one_initial_restart_and_the_configured_rounds(self) -> None:
+        # Inspect without user credentials. No plugin, Windows media or VM is needed.
+        env = {"PATH": os.environ["PATH"], "HOME": str(pathlib.Path.home()), "CHECKPOINT_DISABLE": "1"}
+        for limit in (None, 0, 1, 5, 10):
+            with self.subTest(limit=limit):
+                args = [] if limit is None else ["-var", f"max_pending_restarts={limit}"]
+                result = subprocess.run(
+                    ["packer", "inspect", *args, "."], cwd=IMAGE, env=env,
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                steps = [line.strip() for line in result.stdout.splitlines()]
+                count = 3 if limit is None else limit
+                self.assertEqual(steps.count("windows-restart"), 1 + count)
+                upload = steps.index("file")
+                self.assertEqual(steps[upload - 1], "windows-restart")
+                self.assertEqual(steps[upload + 1:upload + 2 + count], ["windows-restart"] * count + ["powershell"])
+
+    def test_pending_restart_limit_is_shared_and_flags_are_never_cleared(self) -> None:
+        limit = hcl_block(self.variables, 'variable "max_pending_restarts"')
+        self.assertEqual(assignment(limit, "type"), "number")
+        self.assertEqual(assignment(limit, "default"), "3")
+        condition = assignment(limit, "condition")
+        self.assertIn("var.max_pending_restarts >= 0", condition)
+        self.assertIn("var.max_pending_restarts <= 10", condition)
+        self.assertIn("floor(var.max_pending_restarts) == var.max_pending_restarts", condition)
+        build = self.build[self.build.index("build {") :]
+        rounds = hcl_block(build, 'dynamic "provisioner"')
+        self.assertEqual(assignment(rounds, "for_each"), "range(var.max_pending_restarts)")
+        self.assertEqual(assignment(rounds, "labels"), '["windows-restart"]')
+        self.assertIn("-File ${local.pending_restart_script} -Mode Restart -MaxRestarts ${var.max_pending_restarts}", rounds)
+        self.assertEqual(assignment(rounds, "restart_timeout"), '"30m"')
+        self.assertLess(build.index('provisioner "windows-restart"'), build.index('provisioner "file"'))
+        self.assertLess(build.index('provisioner "file"'), build.index(rounds))
+        self.assertLess(build.index(rounds), build.index('script = "${local.root}/scripts/Assert-WindowsBuild.ps1"'))
+        self.assertIn("C:\\\\Windows\\\\Temp\\\\pwt-Resolve-PendingRestart.ps1", self.build)
+        script = read(SCRIPTS / "Resolve-PendingRestart.ps1")
+        for key in ("Component Based Servicing\\RebootPending", "WindowsUpdate\\Auto Update\\RebootRequired"):
+            self.assertIn(key, script)
+        # Flags are read, never removed or overwritten.
+        self.assertNotRegex(script, r"Remove-Item|Remove-ItemProperty|DeleteSubKey|DeleteValue")
+        self.assertEqual(script.count("shutdown.exe /r"), 1)
+        self.assertLess(script.index("if ($pending.Count -eq 0)"), script.index("$restarts++"))
+        self.assertLess(script.index("if ($restarts -ge $MaxRestarts)"), script.index("shutdown.exe /r"))
+        assertion = read(SCRIPTS / "Assert-WindowsBuild.ps1")
+        self.assertIn("'scripts\\Resolve-PendingRestart.ps1') -Mode Report", assertion)
+        self.assertIn("A restart is still pending", assertion)
+        # The counter lives in the build record, which every clone deletes.
+        self.assertIn("$buildKey = 'HKLM:\\SOFTWARE\\ProxmoxWindowsTemplates\\Build'", script)
+
+    def test_noprompt_iso_only_reads_the_original_and_changes_only_the_boot_entries(self) -> None:
+        # host/make-noprompt-iso.sh copies a Windows ISO with efisys_noprompt.bin
+        # as its UEFI boot entry (docs/noprompt-iso-test.md). Setup, editions
+        # and licensing stay as they are; a missing file stops it unwritten.
+        path = HOST / "make-noprompt-iso.sh"
+        script = read(path)
+        subprocess.run(["sh", "-n", str(path)], check=True)
+        self.assertTrue(script.isascii())
+        self.assertIn("noprompt=efi/microsoft/boot/efisys_noprompt.bin", script)
+        self.assertIn('-e "$noprompt" -no-emul-boot', script)
+        self.assertIn("-extract_boot_images", script)
+        self.assertNotRegex(script.lower(), r"ei\.cfg|pid\.txt|unattend|bcdedit|hivex")
+        self.assertNotRegex(script, r'(>|-outdev|-dev |mv |rm |cp )[^\n]*"\$src"')
+        self.assertIn("no UDF", script)
+        part_mib = int(re.search(r"^part_mib=(\d+)$", script, re.M).group(1))
+        self.assertLess(part_mib * 1024**2, 4 * 1024**3)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            tools = root / "bin"
+            tools.mkdir()
+            # Only these commands, so wimlib-imagex is missing even where it is installed.
+            for name in ("awk", "cat"):
+                (tools / name).symlink_to(shutil.which(name))
+            (tools / "7z").write_text('#!/bin/sh\nset -eu\ntest "$1 $2 $3" = "l -slt --"\ncat "$LISTING"\n')
+            (tools / "xorriso").write_text("#!/bin/sh\nexit 99\n")
+            for name in ("7z", "xorriso"):
+                (tools / name).chmod(0o700)
+            original = root / "original.iso"
+            original.write_bytes(b"ISO")
+            original.chmod(0o444)
+            listing = root / "listing"
+            entry = "Path = {}\nFolder = -\nSize = {}\n\n"
+
+            def run(dest: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [shutil.which("sh"), str(path), str(original), str(root / dest)],
+                    env={"PATH": str(tools), "LISTING": str(listing)}, text=True, capture_output=True,
+                )
+
+            listing.write_text(entry.format("efi/microsoft/boot/efisys.bin", 1474560))
+            result = run("new.iso")
+            self.assertEqual(result.returncode, 65, result.stderr)
+            self.assertIn("has no efi/microsoft/boot/efisys_noprompt.bin", result.stderr)
+            listing.write_text(
+                entry.format("efi/microsoft/boot/efisys_noprompt.bin", 1474560)
+                + entry.format("sources/install.wim", 4 * 1024**3)
+            )
+            result = run("new.iso")
+            self.assertEqual(result.returncode, 69, result.stderr)
+            self.assertIn("sudo apt install wimtools", result.stderr)
+            (root / "taken.iso").write_bytes(b"")
+            self.assertEqual(run("taken.iso").returncode, 73)
+            self.assertEqual(original.read_bytes(), b"ISO")
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["bin", "listing", "original.iso", "taken.iso"])
+
     def test_smart_app_control_is_turned_off_only_when_the_build_asks(self) -> None:
         # Smart App Control holds each new unsigned program until Defender's
         # cloud lookup ends, which stalls clones whose DNS server does not
@@ -508,6 +615,33 @@ case "$file" in *-core.pkrvars.hcl) exit 1 ;; esac
             names = set(re.findall(r"(?m)^([a-z0-9_]+)\s*=", read(path)))
             self.assertLessEqual(names, declared, path.name)
             self.assertEqual(len({"windows_iso_file", "windows_iso_path"} & names), 1, path.name)
+
+    def test_boot_keys_are_left_out_only_for_a_noprompt_iso(self) -> None:
+        # An unmodified Windows ISO starts Setup only after a key press; one made
+        # with host/make-noprompt-iso.sh needs none. The samples name unmodified
+        # ISOs, so they keep the keys.
+        variable = hcl_block(self.variables, 'variable "windows_iso_noprompt"')
+        self.assertEqual(assignment(variable, "type"), "bool")
+        self.assertEqual(assignment(variable, "default"), "false")
+        self.assertEqual(assignment(self.build, "boot_command"), "var.windows_iso_noprompt ? [] : [")
+        self.assertEqual(assignment(self.source, "boot_command"), "local.boot_command")
+        setting = re.compile(r"(?m)^\s*windows_iso_noprompt\s*=")
+        for path in sorted(IMAGE.glob("*.pkrvars.hcl")) + sorted(IMAGE.glob("*.pkrvars.hcl.sample")):
+            self.assertFalse(bool(setting.search(read(path))), f"{path.name} sets windows_iso_noprompt")
+
+    @unittest.skipUnless(shutil.which("packer"), "Packer is needed to evaluate the boot keys")
+    def test_packer_sends_fifteen_space_presses_unless_the_iso_has_no_prompt(self) -> None:
+        # Evaluate without user credentials. No plugin, Windows media or VM is needed.
+        env = {"PATH": os.environ["PATH"], "HOME": str(pathlib.Path.home()), "CHECKPOINT_DISABLE": "1"}
+        for value, presses in ((None, 15), ("false", 15), ("true", 0)):
+            with self.subTest(windows_iso_noprompt=value):
+                args = [] if value is None else ["-var", f"windows_iso_noprompt={value}"]
+                result = subprocess.run(
+                    ["packer", "console", *args, "."], cwd=IMAGE, env=env, text=True, capture_output=True,
+                    input='length(regexall("<spacebar>", join("", local.boot_command)))\n',
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), str(presses))
 
     def test_drives_leave_an_ide_slot_for_the_cloud_init_drive(self) -> None:
         indexes = re.findall(r'type\s*=\s*"sata"\s*\n\s*index\s*=\s*"(\d)"', self.source)

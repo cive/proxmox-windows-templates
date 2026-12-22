@@ -62,6 +62,23 @@ In the same file, check the image index, language and keys.
 - For Japanese media, keep the default `ja-JP`. For English media, uncomment `ui_language = "en-US"`.
 - Keep the sample's `setup_product_key` to select the edition. To supply an activation key from your VS subscription, uncomment `product_key` at the end of the private copy and enter the Datacenter key, or [use an environment variable](#supply-an-activation-key). Automatic activation is disabled.
 
+**To boot without key presses**, first make a copy of the ISO on the Packer host. Under UEFI, the copy starts Setup without the "Press any key to boot from CD or DVD" prompt. The script only reads the original ISO. This procedure has been run through a whole build with a copy of the Windows Server 2025 Evaluation ISO. It has not been tried with VS subscription media ([No-prompt boot ISO test](docs/noprompt-iso-test.md)).
+
+```bash
+sudo apt install xorriso p7zip-full wimtools
+sh host/make-noprompt-iso.sh /srv/packer/media/windows-server-2025.iso /srv/packer/media/windows-server-2025-noprompt.iso
+```
+
+The folder that receives the new ISO needs free space of about twice the original ISO. The last line shows the new ISO's SHA-256. In `private/windows-server-2025.pkrvars.hcl`, point `windows_iso_path` and `windows_iso_checksum` to the copy and add `windows_iso_noprompt = true`.
+
+```hcl
+windows_iso_path     = "/srv/packer/media/windows-server-2025-noprompt.iso"
+windows_iso_checksum = "sha256:<the SHA-256 shown>"
+windows_iso_noprompt = true
+```
+
+With `windows_iso_noprompt = true`, Packer sends no keys at boot. Set it only for an ISO made by this script. An unmodified ISO does not start Setup, and Packer waits for WinRM until `winrm_timeout` (3 hours by default). For a copy on Proxmox, use `windows_iso_file` as in the table above; the checksum is not used then.
+
 ### Build and verify the template
 
 Download the Proxmox plugin and Cloudbase-Init. At the `Token >` prompt, enter the token secret and press Enter. Bash hides your input.
@@ -97,6 +114,7 @@ Set these in `private/proxmox.pkrvars.hcl`. The examples come from `proxmox.pkrv
 | `build_gateway`, `build_winrm_remote_address` | none, `LocalSubnet` | Only when the Packer host is on another subnet than `build_ip`: a gateway, and the Packer host's address or CIDR for the build's WinRM (5986). |
 | `bootstrap_winrm_remote_address` | `LocalSubnet` (default) | Source allowed to reach a clone's WinRM (5985). It is written into the template, so it cannot differ per clone before the first connection. Decide it before the build: the address or CIDR of the host that runs Ansible or another tool. |
 | `cloudbase_init_msi` | `/srv/packer/media/CloudbaseInitSetup_1_1_9_x64.msi` | Path of the Cloudbase-Init MSI on the Packer host. |
+| `max_pending_restarts` | `3` (default) | Maximum extra restarts if Windows still reports a pending restart before Sysprep (integer from 0 to 10). With `0`, the initial restart after Cloudbase-Init installation and the final check still run. |
 
 You can also set the template's VM ID (`vm_id`; by default Proxmox picks the next free one), a resource pool (`proxmox_pool`), the CPU type (`cpu_type`, default `x86-64-v2-AES`), cores, memory and disk size (`cores`, `memory`, `disk_size`), and the language, locales and time zone (`ui_language`, `input_locale`, `system_locale`, `user_locale`, `time_zone`; Japanese and Tokyo by default). For Windows 11, the template can also be built with Smart App Control turned off (`disable_smart_app_control`; the default, `false`, leaves it as it is). Why, and what it costs: [Build details](docs/build.ja.md#スマート-アプリ-コントロール) (Japanese). [variables.pkr.hcl](variables.pkr.hcl) lists every variable with its description.
 
@@ -172,6 +190,7 @@ For licensed media, copy the matching sample to `private/` and drop the `.sample
 | Variable | Meaning |
 |---|---|
 | `windows_iso_path` or `windows_iso_file` | The ISO: a path on the Packer host (uploaded at each build), or `<storage>:iso/<file>` on Proxmox. |
+| `windows_iso_noprompt` | `true` sends no keys at boot. Set it only for an ISO made by `host/make-noprompt-iso.sh` (default `false`; see the [Quick Start](#configure-the-windows-iso)). |
 | `windows_image_index` | Index of the image in `sources/install.wim`. |
 | `windows_edition_id`, `windows_installation_type` | The image's Edition ID and installation type (`Server`, `Server Core` or `Client`). The build stops if the installed Windows reports different values. |
 | `windows_build_number` | Optional build number to check after installation. |
@@ -277,6 +296,7 @@ read -rs PROXMOX_TOKEN && export PROXMOX_TOKEN   # the API token secret; not ech
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
+- To allow up to five extra restarts for this build, append `-var max_pending_restarts=5` to the `sh host/build.sh` command. The build stops before Sysprep if a flag remains at the final check.
 - Run builds one at a time when reusing `build_ip` or uploading the same ISO from the Packer host. For concurrent builds, assign distinct IPs and upload any shared ISO to Proxmox in advance so both builds can use `windows_iso_file`.
 - If the Packer host does not trust the Proxmox API certificate, copy `/etc/pve/pve-root-ca.pem` from the node and `export SSL_CERT_FILE=<that file>` first.
 - The result is a template named `template_name`, such as `tmpl-ws2025`. Its VM ID is in Packer's output and in `qm list` on the node.

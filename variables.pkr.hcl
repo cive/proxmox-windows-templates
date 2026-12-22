@@ -196,6 +196,14 @@ variable "windows_iso_checksum" {
   }
 }
 
+# host/make-noprompt-iso.sh copies a Windows ISO so that UEFI firmware starts
+# Setup without the "Press any key to boot from CD or DVD" prompt.
+variable "windows_iso_noprompt" {
+  type        = bool
+  default     = false
+  description = "true for a Windows ISO made with host/make-noprompt-iso.sh: Packer then sends no keys at boot and boot_wait is not used. An unmodified ISO does not start Setup without the keys."
+}
+
 variable "virtio_iso_file" {
   type        = string
   default     = "local:iso/virtio-win-0.1.302.iso"
@@ -473,13 +481,24 @@ variable "time_zone" {
 variable "boot_wait" {
   type        = string
   default     = "3s"
-  description = "Delay before the key presses that answer 'Press any key to boot from CD or DVD'."
+  description = "Delay before the key presses that answer 'Press any key to boot from CD or DVD'. Not used when windows_iso_noprompt is true."
 }
 
 variable "winrm_timeout" {
   type        = string
   default     = "3h"
   description = "How long Packer waits for Windows Setup to finish and WinRM to answer."
+}
+
+variable "max_pending_restarts" {
+  type        = number
+  default     = 3
+  description = "Maximum extra restarts if Windows still reports a pending restart before Sysprep. Zero keeps the initial restart and the final check only."
+
+  validation {
+    condition     = var.max_pending_restarts >= 0 && var.max_pending_restarts <= 10 && floor(var.max_pending_restarts) == var.max_pending_restarts
+    error_message = "The value of max_pending_restarts must be a whole number from 0 to 10."
+  }
 }
 
 variable "sysprep_timeout_minutes" {

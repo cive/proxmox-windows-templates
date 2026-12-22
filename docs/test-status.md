@@ -17,8 +17,9 @@ What has been tested on real hardware, and what has not. The procedures are in t
 | Cloudbase-Init | 1.1.9 |
 | Ansible (checks of 2026-12-20) | ansible-core 2.21.7, pywinrm 0.5.0, ansible.windows 3.9.2 |
 | Terraform (checks of 2026-12-20) | Terraform 1.15.7, bpg/proxmox 0.127.0 |
+| ISO processing (checks of 2026-12-21 to 23) | xorriso 1.5.6, 7-Zip 23.01, wimlib-imagex 1.14.4 |
 
-Proxmox VE ran nested in a Hyper-V VM with 32 GB of fixed memory, 12 processors and a 400 GB disk, with nested virtualization and MAC address spoofing enabled. A PC without Proxmox can be set up the same way. The node has a single bridge, `vmbr0` (no VLANs), and the clones were on 192.168.56.0/24.
+Proxmox VE ran nested in a Hyper-V VM with 32 GB of fixed memory, 12 processors and a 400 GB disk, with nested virtualization and MAC address spoofing enabled. A PC without Proxmox can be set up the same way. The node has a single bridge, `vmbr0` (no VLANs).
 
 ## One clone per template (earlier records)
 
@@ -34,13 +35,13 @@ These earlier checks cloned each of two templates once. They are recorded separa
 
 ## Checks of 2026-12-20
 
-In the environment above, with the Windows 11 Enterprise Evaluation template built by this repository (VM 101, `tmpl-win11-eval`, `Built` 2026-12-19 15:12 UTC in its description). Times are in Japan time. Every VM made for these checks was destroyed afterwards.
+In the environment above, with the Windows 11 Enterprise Evaluation template built by this repository (`tmpl-win11-eval`, `Built` 2026-12-19 15:12 UTC in its description). Times are in Japan time.
 
 ### Two clones
 
 Two full clones of the same template got different static IPs and initial passwords, and each VM ID was checked. The procedure, the records, and the background (how this relates to a Proxmox forum report from 2020) are in the [Two-clone test](clone-test.md).
 
-| Pass condition | VM 291 (`192.168.56.95/24`) | VM 292 (`192.168.56.96/24`) |
+| Pass condition | VM A | VM B |
 |---|---|---|
 | ① The guest agent reports the configured IP | pass (1 min 30 s after the start) | pass (1 min 31 s after the start) |
 | ② `win_ping` passes with that VM's credentials | pass | pass |
@@ -48,18 +49,18 @@ Two full clones of the same template got different static IPs and initial passwo
 
 - On both VMs, the other VM's password was rejected.
 - Right after the restart, `win_ping` timed out on both VMs because WinRM opens late. A retry about two minutes later passed ([WinRM after a restart](clones.md#winrm-after-a-restart)).
-- The Windows host names were `WIN-88GMVCM911K` and `WIN-BU2K5HH39SS`, unrelated to the VM names (not a pass condition).
+- On both VMs, the Windows host name was one that Windows generated, starting with `WIN-`, unrelated to the VM name (not a pass condition).
 
 ### Terraform
 
-bpg/proxmox cloned the same template. VMs 293 and 294 used a configuration with the values written in; VM 295 used the sample in [`docs/examples/terraform`](examples/terraform/) as is.
+bpg/proxmox cloned the same template, with a configuration that had the values written in and with the sample in [`docs/examples/terraform`](examples/terraform/) as is.
 
-| VM | Check | Result |
+| Configuration | Check | Result |
 |---|---|---|
-| 293 (`192.168.56.97/24`) | `terraform apply` | Finished after 1 minute 32 seconds. WinRM already answered then, and `win_ping` passed with the `cipassword` password |
-| 294 (`192.168.56.98/24`) | A configuration without `interface` (not started) | The template's `ide0` was used; no second Cloud-Init drive was created |
-| 295 (`192.168.56.99/24`) | The sample's `terraform test` | Passed. Creating and destroying the VM took 2 minutes 25 seconds |
-| 295 (`192.168.56.99/24`) | The sample's `terraform apply` (with `ipv4_gateway`), `terraform plan` and `terraform destroy` | The apply took 2 minutes 14 seconds. `win_ping` passed 5 seconds later, and another password was rejected. The Windows default gateway was 192.168.56.1. The plan reported "No changes"; the destroy took 8 seconds |
+| Values written in | `terraform apply` | Finished after 1 minute 32 seconds. WinRM already answered then, and `win_ping` passed with the `cipassword` password |
+| Values written in | A configuration without `interface` (not started) | The template's `ide0` was used; no second Cloud-Init drive was created |
+| Sample | `terraform test` | Passed. Creating and destroying the VM took 2 minutes 25 seconds |
+| Sample | `terraform apply` (with `ipv4_gateway`), `terraform plan` and `terraform destroy` | The apply took 2 minutes 14 seconds. `win_ping` passed 5 seconds later, and another password was rejected. The Windows default gateway was the `ipv4_gateway` value. The plan reported "No changes"; the destroy took 8 seconds |
 
 After the sample's apply, `qm guest exec` about 20 seconds after the address was reported failed with `got timeout`; a retry 24 seconds later got an answer. This is the same behavior as in [First start and reading the guest](#first-start-and-reading-the-guest) below; the cause is in [Why the guest agent stops answering for a while](#why-the-guest-agent-stops-answering-for-a-while).
 
@@ -73,7 +74,7 @@ What the clone keeps from the template, the `on_boot` default and the password i
 
 ### First start and reading the guest
 
-Another clone, made after the other checks and destroyed afterwards, was used to check `ga_text` from [Troubleshooting](../TROUBLESHOOTING.md#reading-the-guest-from-the-node), the healthy output, the WinRM listener, and the firewall rule. It had no `cipassword`, and no WinRM connection was made to it.
+Another clone was used to check `ga_text` from [Troubleshooting](../TROUBLESHOOTING.md#reading-the-guest-from-the-node), the healthy output, the WinRM listener, and the firewall rule. It had no `cipassword`, and no WinRM connection was made to it.
 
 Its first start went as follows. The node's clock and the Windows clock (event log and log files) may differ by a few seconds.
 
@@ -88,7 +89,7 @@ Its first start went as follows. The node's clock and the Windows clock (event l
 
 ### Why the guest agent stops answering for a while
 
-The pauses of the guest agent seen in "Terraform" and "First start and reading the guest" above were investigated with throwaway clones (three of Windows 11 Enterprise evaluation, one of Windows Server 2025 Datacenter evaluation). The DNS server of the clones in this environment (192.168.56.1) does not answer queries.
+The pauses of the guest agent seen in "Terraform" and "First start and reading the guest" above were investigated with throwaway clones (three of Windows 11 Enterprise evaluation, one of Windows Server 2025 Datacenter evaluation). In this environment, the clones' DNS server does not answer queries.
 
 | Clone | Condition | What ran | Guest agent |
 |---|---|---|---|
@@ -114,7 +115,7 @@ Findings:
 
 ### Template with Smart App Control turned off
 
-A Windows 11 Enterprise evaluation template was built with `disable_smart_app_control = true` (VM 299, `tmpl-win11-sac-test`), one full clone of it was tested (VM 296, `192.168.56.96/24`), and both were deleted afterwards. The clone's DNS server is 192.168.56.1, which does not answer queries, as above.
+A Windows 11 Enterprise evaluation template was built with `disable_smart_app_control = true`, and one full clone of it was tested. As above, the clone's DNS server does not answer queries.
 
 | What was checked | Result |
 |---|---|
@@ -126,7 +127,6 @@ A Windows 11 Enterprise evaluation template was built with `disable_smart_app_co
 | First connection | `win_ping` succeeded with the `cipassword` password. |
 
 - Defender still queries its cloud at times. While the PowerShell that wrote the first program ran, Defender began a lookup of `wdcp.microsoft.com`, which timed out (event 5007 was recorded too); what started it was not investigated. The guest agent kept answering meanwhile, and the first program, started during the lookup, did not wait.
-- Afterwards, the Proxmox VMs, disks, ISOs, users and ACLs were as before the test.
 
 ### Passwords
 
@@ -145,6 +145,15 @@ A Windows 11 Enterprise evaluation template was built with `disable_smart_app_co
 
 The clones' `SoftwareLicensingProduct` showed `Name` `Windows(R), EnterpriseEval edition`, `LicenseStatus` 5 (Notification) and `GracePeriodRemaining` 0. The clones were destroyed within an hour of their start, so the hourly shutdown itself was not observed in these checks.
 
+## Checks of 2026-12-21 to 23
+
+The two reported problems were tried with Evaluation ISOs. The reported ISOs (the December Windows 11 Enterprise ISO from a Visual Studio subscription and a paid-license Windows Server 2025 ISO) were not used ([Not tested](#not-tested)).
+
+| Check | Media | Result | Record |
+|---|---|---|---|
+| Pending restart before Sysprep | Windows 11 Enterprise Evaluation 26300.9457 | With the revision that fixed the limit at three restarts, all four paths behaved as expected: no restart needed, a flag cleared by a restart, a flag that stays to the limit, and a flag set by Windows. A clone of the template from the cleared-flag path reported its IP and passed `win_ping`. The current revision (`max_pending_restarts`) was checked without Proxmox for its steps and value range, and on a live node only on the path without a flag, in the build below | [Pending restart test](pending-restart-test.md) |
+| No-prompt boot ISO (`host/make-noprompt-iso.sh`) | Windows Server 2025 Datacenter Evaluation 26100.32230 | With `install.wim` split into two `.swm` files and `efisys_noprompt.bin` as the UEFI boot image, Setup started with no keys, applied the image, booted the virtual disk, and the build went through to the end (once with the earlier revision and twice with the current one). The third build used no working copy: as the README's Quick Start says, it used the variable `windows_iso_noprompt = true` and `windows_iso_path`, which uploads the ISO from the Packer host. The original ISO did not boot without keys | [No-prompt boot ISO test](noprompt-iso-test.md) |
+
 ## Configuration checks for licensed Windows Server 2025 and Windows 11 media
 
 Both `sh host/validate-profiles.sh --samples` and `sh host/validate-profiles.sh --private` passed `packer validate` for Windows Server 2025 Datacenter (Desktop Experience and Server Core) and Windows 11 Enterprise. The `--private` run used temporary settings that referenced ISO files on Proxmox. These checks used no Windows ISO or live Proxmox node. See [Validate all three profiles](../README.md#validate-all-three-profiles).
@@ -152,7 +161,8 @@ Both `sh host/validate-profiles.sh --samples` and `sh host/validate-profiles.sh 
 ## Not tested
 
 - Build, Sysprep, cloning and first boot for Windows Server 2025 Datacenter Server Core, Windows Server 2022 and 2019, and Windows 10 Enterprise (22H2, LTSC 2021 and 2019).
-- Building from Visual Studio subscription media (such as Windows 11 Enterprise business editions) or volume license media. The samples (`*.pkrvars.hcl.sample`), uploading the ISO from the Packer host (`windows_iso_path`), and the split between `setup_product_key` and `product_key` are checked only up to `packer validate` and the generated answer file.
+- Building from Visual Studio subscription media (such as Windows 11 Enterprise business editions) or volume license media. The samples (`*.pkrvars.hcl.sample`) and the split between `setup_product_key` and `product_key` are checked only up to `packer validate` and the generated answer file. Uploading the ISO from the Packer host (`windows_iso_path`) was tried once, with a no-prompt ISO made from the Evaluation ISO.
+- The two reported problems: a pending restart left before Sysprep with the December Windows 11 Enterprise ISO from a Visual Studio subscription, and a stop at "Windows Setup [EMS Enabled]" in Windows Boot Manager with a paid-license Windows Server 2025 ISO. Both were tried with Evaluation ISOs only, and those results are not taken as results with the reported ISOs. Steps to reproduce are under "Not verified" in each record ([pending restarts](pending-restart-test.md#not-verified), [boot ISO](noprompt-iso-test.md#not-verified)).
 - Activation with a product key, such as a MAK, KMS or a Visual Studio subscription key. This is a separate item from building with that media. The template skips automatic activation (`SkipAutoActivation`), and activation is described only in [Build details](build.ja.md#プロダクトキー) (Japanese).
 - Clones with two or more NICs, bridges other than `vmbr0`, VLAN tags, DHCP, and linked clones.
 - Whether the guest agent pauses where the DNS server answers but the internet cannot be reached, or where the internet can be reached (tested only where the DNS server does not answer and where name lookups fail at once).
@@ -187,4 +197,4 @@ terraform -chdir=docs/examples/terraform init
 terraform -chdir=docs/examples/terraform validate
 ```
 
-The PowerShell 5.1 parser check (8 files) and the Terraform sample's `fmt -check` and `validate` passed on 2026-12-20. After adding the Server Core sample, `tests/test_template.py` (25 tests) and `packer fmt -check .` passed.
+The PowerShell 5.1 parser check (8 files) and the Terraform sample's `fmt -check` and `validate` passed on 2026-12-20. After adding the Server Core sample, `tests/test_template.py` (25 tests) and `packer fmt -check .` passed. On 2026-12-22, with the current revision, `tests/test_template.py` (28 tests), `packer fmt -check .`, the PowerShell 5.1 parser check (9 files) and `sh host/validate-profiles.sh --samples` passed.

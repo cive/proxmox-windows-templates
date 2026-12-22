@@ -71,6 +71,14 @@ Windows の ISO は、次のどちらかに置きます。
 
 `windows_iso_path` を書いたときは、`windows_iso_file` は使いません。
 
+`host/make-noprompt-iso.sh` は、UEFI で「Press any key to boot from CD or DVD」を出さない Windows の ISO の写しを作ります。その写しを使うときは、メディアの変数ファイルに `windows_iso_noprompt = true` を書きます。Packer は起動のときにキーを送らず、`boot_wait` も使いません。手順は README の「[Windows の ISO に合わせる](../README.ja.md#windows-の-iso-に合わせる)」にあります。
+
+- 確かめたのは、Windows Server 2025 の評価版の ISO だけです。キーを送らないビルドは 3 回通り、3 回目は README の手順（`windows_iso_path` と `windows_iso_noprompt = true`）のとおりです（「[キー入力のいらない起動 ISO の試験](noprompt-iso-test.ja.md)」）。ボリュームライセンスや VS サブスクリプションの ISO、Windows 11 の ISO では試していません
+- 写しは ISO 9660（Joliet、Rock Ridge）で、元の ISO の UDF はありません。ファイルはすべて写し、変えるのは CD の起動エントリだけです。4 GiB 以上の `sources/install.wim` は、中身を変えずに `install.swm`、`install2.swm` などに分けます
+- 中身の展開には、新しい ISO と同じフォルダーの作業用のフォルダーを使い、終わると消します。元の ISO の 2 倍ほどの空きが要ります
+- `efisys_noprompt.bin` のない ISO では、何も書かずに止まります（終了コード 65）
+- 元の ISO で `windows_iso_noprompt = true` にすると、セットアップが始まりません。Packer は `winrm_timeout` まで WinRM を待ちます。反対に、写しにキーを送っても（既定の `false`）、評価版ではセットアップが進みました
+
 Windows Server 2022 と 2019 の評価版は、Microsoft Evaluation Center から日本語の 64 ビット ISO を取得できます。評価版の変数ファイルをそのまま使うときは、対応する ISO を Proxmox の `local` に `windows-server-2022-eval.iso` または `windows-server-2019-eval.iso` という名前で置きます。元のファイル名や別のストレージを使うときは、変数ファイルを `private/` に写して `windows_iso_file` を合わせます。[Windows Server 2022 評価版](https://www.microsoft.com/ja-jp/evalcenter/download-windows-server-2022)・[Windows Server 2019 評価版](https://www.microsoft.com/ja-jp/evalcenter/download-windows-server-2019)
 
 Windows 10 Enterprise のサンプルには、README の手順 2 の表で選んだエディションとリリースの日本語 x64 ISO を用意します。契約で利用できるメディアは Microsoft 365 管理センターで確認できます。[ボリュームライセンス製品のダウンロード](https://learn.microsoft.com/ja-jp/microsoft-365/commerce/download-vl-products)
@@ -167,6 +175,37 @@ sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-11-ente
 
 確かめたことは「[確認状況](test-status.ja.md#スマート-アプリ-コントロールを-off-にしたテンプレート)」にあります。
 
+## Sysprep の前の再起動待ち
+
+Sysprep は、再起動を待っている Windows では動きません。ビルドは、cloudbase-init を入れたあとの再起動に続けて、次の 2 つのフラグを確かめます。ISO ごとの分岐はなく、どのビルドでも同じように動きます。
+
+- `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending`
+- `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired`
+
+`max_pending_restarts` は追加再起動の上限です。既定は 3 回で、0〜10 の整数を指定できます。cloudbase-init を入れたあとの初回再起動はこの回数に含みません。`0` なら初回再起動のあと、追加の再起動をせずに最終確認に進みます。
+
+たとえば Windows 11 Enterprise のビルドだけ上限を 5 回にするには、`private/windows-11-enterprise.pkrvars.hcl` に `max_pending_restarts = 5` と書くか、次のように実行します。
+
+```bash
+sh host/build.sh -var-file=private/proxmox.pkrvars.hcl \
+  -var-file=private/windows-11-enterprise.pkrvars.hcl -var max_pending_restarts=5
+```
+
+`windows.pkr.hcl` は設定した回数分の `windows-restart` を生成し、同じ上限を `Resolve-PendingRestart.ps1` に渡します。各回でフラグを読み、残っている場合だけ再起動します。フラグが消えても残りの確認は実行するため、上限を大きくするとその分の待ち時間が増えます。再起動後は Packer が WinRM で接続し直してから次の確認に進みます。実際の追加再起動の回数は `HKLM\SOFTWARE\ProxmoxWindowsTemplates\Build` の `PendingRestarts` に記録します。
+
+そのあとの `Assert-WindowsBuild.ps1` は、フラグが残っていればビルドを止め、次の形で出します。
+
+```text
+A restart is still pending: <フラグ> at <レジストリのキー> [<キーの中の項目>]; OS build <ビルド番号>.<UBR>; restarts for pending flags: <再起動した回数>
+```
+
+- フラグは読むだけで、消しません。インストールもやり直しません
+- 1 回ごとに Windows が戻るのを `restart_timeout`（30 分）まで待ち、過ぎるとビルドは止まります
+- 各回の出力は `No restart pending` または `Restart pending: ...` です。`Restarting (n of N, OS build ...)` の `n` は追加再起動の回数、`N` は設定した上限です
+- 送ったスクリプトは、Sysprep の前に `Complete-WindowsTemplate.ps1` が消します。`PendingRestarts` は、クローンの最初の起動で `Build` のキーごと消えます
+
+上限を 3 回に固定していたときの実機試験は「[Sysprep の前の再起動待ちの試験](pending-restart-test.ja.md)」にあります。
+
 ## 始める前に確かめること
 
 原因によっては、Packer はビルド中の VM の WinRM を `winrm_timeout`（既定 3 時間）まで待ち続けます。次の点は、ビルドの前に確かめられます。
@@ -204,10 +243,10 @@ Proxmox:
 
 ## ビルドの中で起きること
 
-1. Packer が VM（UEFI、TPM 2.0、Secure Boot、VirtIO SCSI、VirtIO の NIC 1 枚）を作り、Windows の ISO、virtio-win の ISO、ビルドごとの設定 CD をつないで起動します。設定 CD には、応答ファイル、ゲスト用のスクリプト、cloudbase-init の MSI が入ります
+1. Packer が VM（UEFI、TPM 2.0、Secure Boot、VirtIO SCSI、VirtIO の NIC 1 枚）を作り、Windows の ISO、virtio-win の ISO、ビルドごとの設定 CD をつないで起動します。設定 CD には、応答ファイル、ゲスト用のスクリプト、cloudbase-init の MSI が入ります。起動から `boot_wait`（既定 3 秒）たつと、ISO の「Press any key to boot from CD or DVD」に答える Space を、1 秒おきに 15 回送ります（`windows_iso_noprompt = true` のときは送りません）
 2. Windows Setup が、virtio-win の SCSI とネットワークのドライバーを読み込んでインストールします。組み込み Administrator のパスワードは、Packer がビルドごとに作る乱数です
 3. 初回起動の最後に `Initialize-PackerBuild.ps1` が SYSTEM で動き、ドライバーとゲストエージェントを入れ（MSI のハッシュを確認）、NIC に `build_ip` を付け、WinRM の HTTPS リスナーを開きます
-4. Packer が HTTPS と NTLM で接続し、cloudbase-init を入れ、再起動し、エディションやサービスを確かめます
+4. Packer が HTTPS と NTLM で接続し、cloudbase-init を入れて再起動します。再起動待ちが残っていれば、さらに再起動します（「[Sysprep の前の再起動待ち](#sysprep-の前の再起動待ち)」）。そのあと、エディションやサービスを確かめます
 5. 最後に `Complete-WindowsTemplate.ps1` が後片付けをして、Sysprep（`/generalize /oobe /quit`）を SYSTEM のスケジュールタスクで始めます。タスクの `Invoke-TemplateSysprep.ps1` は、Sysprep が成功してイメージが OOBE 待ちになったことを確かめてから、VM をシャットダウンします
 6. Packer の端末では `host/wait-vm-stopped.sh` が、VM が止まるのを Proxmox の API で待ちます（既定で 60 分、`sysprep_timeout_minutes`）。止まったら Packer が VM をテンプレートに変え、ISO と設定 CD を外し、Cloud-Init のドライブを付けます
 

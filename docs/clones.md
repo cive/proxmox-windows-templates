@@ -146,7 +146,7 @@ Tested on 2026-12-20 with the Windows 11 Enterprise evaluation template: first w
 
 - `terraform test` passed; creating and destroying the VM took 2 minutes 25 seconds. No VM or disk remained afterwards.
 - `terraform apply` finished after 1 minute 32 seconds and after 2 minutes 14 seconds. Both times, `win_ping` with the `cipassword` password passed right afterwards, and another password was rejected.
-- With `ipv4_gateway`, the VM's `ipconfig0` was `gw=192.168.56.1,ip=192.168.56.99/24`, and the Windows default gateway was 192.168.56.1.
+- With `ipv4_gateway`, the VM's `ipconfig0` took the form `gw=<ipv4_gateway>,ip=<ipv4_address>`, and the Windows default gateway was the `ipv4_gateway` value.
 - The template's UEFI (`bios: ovmf`), `ostype: win11`, SCSI controller (`virtio-scsi-single`), Cloud-Init drive (`ide0`) and network device (`virtio`, `bridge=vmbr0`) were kept; the MAC address is new. `terraform plan` and the state show defaults such as `bios = "seabios"` and `scsi_hardware = "virtio-scsi-pci"`, but the created VM keeps the template's settings. `terraform plan` after the apply reported "No changes".
 - Without `interface`, the template's `ide0` was used and no second Cloud-Init drive was created. `terraform plan` after the apply also reported "No changes" (tested with the configuration that had the values written in).
 - `on_boot` defaults to `true`, so the template's `onboot: 0` became `onboot: 1`. If the VM should not start with the node, add `on_boot = false` to `main.tf`.

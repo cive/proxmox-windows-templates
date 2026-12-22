@@ -20,7 +20,10 @@
 | Packer が WinRM を待ち続ける | Proxmox のコンソールで、セットアップの画面で止まっていないか。ゲストの `C:\Windows\Setup\Scripts\Initialize-PackerBuild.log`。Packer の端末のプロキシの環境変数と、端末が `build_ip` と同じサブネットにいるか（「[ビルドの前に確かめること](docs/build.ja.md#始める前に確かめること)」） |
 | ISO のアップロードが失敗する | ノードの `/var/tmp` と ISO 置き場の空き、`iso_storage_pool` の種類と内容、トークンの ACL（同上） |
 | アップロードのあと、VM を作るところで ISO が見つからない | `windows_iso_path` のリンク先のファイル名。英数字と `_.-` 以外の文字があると、Proxmox が `_` に変えて保存しています |
-| 「Press any key to boot from CD or DVD」を過ぎて UEFI の画面になる | `boot_wait` を変えます。キーは 15 秒ほど送り続けます |
+| 「Press any key to boot from CD or DVD」を過ぎて UEFI の画面になる | `boot_wait` を変えます。キーは 15 秒ほど送り続けます。キー入力のいらない ISO を使う方法もあります（「[Windows の ISO に合わせる](README.ja.md#windows-の-iso-に合わせる)」） |
+| Windows Boot Manager の「Windows Setup [EMS Enabled]」で止まる | 報告では、Enter を押すと続きました（この環境の評価版では再現していません）。キーを送らない方法（`host/make-noprompt-iso.sh` と `windows_iso_noprompt = true`）は、評価版でだけ確かめました。この画面が出なくなるかは分かっていません（「[キー入力のいらない起動 ISO の試験](docs/noprompt-iso-test.ja.md)」） |
+| `windows_iso_noprompt = true` で WinRM を待ち続け、コンソールに「BdsDxe: No bootable option or device was found.」が出ている | 元の ISO を指定しています。キーを送らないと、元の ISO からはセットアップが始まりません。`host/make-noprompt-iso.sh` で作った ISO を指定するか、`windows_iso_noprompt` の行を消します |
+| 「A restart is still pending: ...」でビルドが止まる | Sysprep 前の最終確認で再起動待ちのフラグが残っています。メッセージのフラグ、レジストリのキー、OS のビルド、追加再起動の回数を確認します。`Restarting (n of N, ...)` の `N` は `max_pending_restarts`（既定 3、0〜10）です。`-on-error=abort` で残した VM で、そのキーと `C:\Windows\Logs\CBS\CBS.log` を確かめます。フラグは手で消しません（「[Sysprep の前の再起動待ち](docs/build.ja.md#sysprep-の前の再起動待ち)」） |
 | 「Waiting up to ... minutes for VM ... to shut down after Sysprep」のあと時間切れになる | Sysprep が失敗しています。`-on-error=abort` で残した VM の `C:\Windows\Setup\Scripts\Invoke-TemplateSysprep.log`（`setuperr.log` の末尾も写します）と `C:\Windows\System32\Sysprep\Panther\` |
 | 「The Proxmox API refused the token」 | トークンの ID（`proxmox_username`）と秘密が合っているか。Sysprep のあとの待機と `host/fetch-virtio-win.sh` は、秘密を環境変数 `PROXMOX_TOKEN` から読みます。`-var` で渡したときも、同じ値を `PROXMOX_TOKEN` に入れます |
 | `host/fetch-virtio-win.sh` が「The token may not do this (HTTP 403)」で止まる | トークンに、ノード（`/nodes/<ノード名>`）の `Sys.AccessNetwork` と、ISO 用のストレージの `Datastore.AllocateTemplate` があるか（README の手順 1 の `WindowsTemplateMedia`）。権限を足したくなければ、ノードの root で `pvesh` を使うか、ISO を手で置きます（「[メディアの詳細](docs/build.ja.md#メディアの詳細)」） |

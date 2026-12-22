@@ -15,21 +15,19 @@
 
 ## 結果
 
-**2026-12-20 に実施し、2 台とも ①②③ に合格しました。** 時刻は日本時間です。
+**2026-12-20 に実施し、2 台とも ①②③ に合格しました。** 時刻は日本時間です。2 台を VM A、VM B と呼びます。
 
-| 項目 | VM 291（`pwt-test-a`） | VM 292（`pwt-test-b`） |
+| 項目 | VM A | VM B |
 |---|---|---|
-| `ipconfig0` | `ip=192.168.56.95/24` | `ip=192.168.56.96/24` |
-| `net0` の MAC アドレス | `BC:24:11:9E:0E:AA` | `BC:24:11:36:43:C1` |
 | 起動した時刻 | 15:48:55 | 15:48:56 |
-| ① ゲストエージェントが報告した時刻 | 15:50:25。`192.168.56.95/24`、MAC は `net0` と同じ | 15:50:27。`192.168.56.96/24`、MAC は `net0` と同じ |
+| ① ゲストエージェントが報告した時刻 | 15:50:25。指定したアドレスとプレフィックス長（`/24`）、MAC は `net0` と同じ | 15:50:27。指定したアドレスとプレフィックス長（`/24`）、MAC は `net0` と同じ |
 | ② `win_ping`（その VM のパスワード） | 15:50:55 `SUCCESS`、`"ping": "pong"` | 15:51:00 `SUCCESS`、`"ping": "pong"` |
 | もう一方の VM のパスワード（拒否されること） | 15:51:04 拒否（`ntlm: the specified credentials were rejected by the server`） | 15:51:04 拒否（同じ表示） |
 | 再起動した時刻（`qm reboot` が終わった時刻） | 15:51:27 | 15:51:34 |
 | ③ 再起動のあとの ① | 15:51:48 報告（MAC は同じ） | 15:51:49 報告（MAC は同じ） |
 | ③ 再起動のあとの ② | 15:51:51 は時間切れ（`ConnectTimeoutError`）。15:53:35 に `SUCCESS` | 15:52:21 は時間切れ（同じ）。15:53:50 に `SUCCESS` |
 | 判定 | ①②③ 合格 | ①②③ 合格 |
-| 備考 | Windows のホスト名 `WIN-88GMVCM911K`（合否に入れない）。評価版の停止はなし | Windows のホスト名 `WIN-BU2K5HH39SS`（合否に入れない）。評価版の停止はなし |
+| 備考 | Windows のホスト名は、Windows が付けた `WIN-` で始まる名前（合否に入れない）。評価版の停止はなし | Windows のホスト名は、Windows が付けた `WIN-` で始まる名前（合否に入れない）。評価版の停止はなし |
 
 - ① では、どちらの VM も、ほかに 127.0.0.1 だけを報告しました。169.254.x.x やビルド用のアドレスは残っていません
 - ③ の最初の `win_ping` の失敗は、WinRM のサービスが遅延開始で、Windows の起動から約 2 分（128 秒）で動き出すためです。手順 6 では、5985 に届くのを待ってから `win_ping` を実行します
@@ -40,8 +38,8 @@
 | 項目 | 値 |
 |---|---|
 | Proxmox VE | `pve-manager/9.3.1`（カーネル 7.0.14-30-pve） |
-| テンプレート | VM 101 `tmpl-win11-eval`。説明の `Built` は 2026-12-19 15:12 UTC。Windows は `26300.9457...CLIENTENTERPRISEEVAL...ja-jp.iso` の image 1（EnterpriseEval） |
-| 管理用の端末 | Ubuntu 24.04（WSL 2）、ansible-core 2.21.7、pywinrm 0.5.0、ansible.windows 3.9.2。VM から見た送り元は 192.168.56.1（Hyper-V のホストの NAT） |
+| テンプレート | `tmpl-win11-eval`（`windows-11-enterprise-eval.pkrvars.hcl` でビルドしたもの）。説明の `Built` は 2026-12-19 15:12 UTC。Windows は `26300.9457...CLIENTENTERPRISEEVAL...ja-jp.iso` の image 1（EnterpriseEval） |
+| 管理用の端末 | Ubuntu 24.04（WSL 2）、ansible-core 2.21.7、pywinrm 0.5.0、ansible.windows 3.9.2。VM から見た送り元は、クローンと同じサブネットのアドレス（Hyper-V のホストの NAT） |
 | パスワードの確認 | 公開する記録のファイルに、2 台のパスワードが入っていないことを、下の「[記録に載せないもの](#記録に載せないもの)」の方法で確かめました |
 
 この試験のあと、同じ 2 台で、後片づけの手順と、Cloud-Init の値を変えたときの動きも確かめました（「[確認状況](test-status.ja.md#後片づけとcloudbase-init-のやり直し)」）。テンプレートごとに 1 台を複製した以前の確認は、この試験とは分けて、「[確認状況](test-status.ja.md#テンプレートごとに-1-台の複製以前の記録)」に記録しています。
@@ -60,7 +58,7 @@ Proxmox フォーラムに、2020 年 4 月の投稿「[Cloudbase-init set DNS a
 - cloudbase-init は、実行を終えたプラグインを instance-id ごとに記録します。instance-id は `meta_data.json` の `uuid` で、Proxmox はこれをユーザーデータとネットワークの設定から作ります。Cloud-Init の値を変えなければ、再起動ではパスワードとネットワークのプラグインは動き直しません（[`init.py`](https://github.com/cloudbase/cloudbase-init/blob/1.1.9/cloudbaseinit/init.py)）。③ が通ると期待する理由です
 - cloudbase-init は、あるプラグインが失敗しても次のプラグインを動かします。パスワードの設定が失敗しても IP は付くため、① だけで ② を判断できません
 
-2026-12-20 の試験では、このうち ①②③ のほかに、`admin_pass` がないときの乱数のパスワードと、instance-id が変わらなければ動き直さないことも、実機で確かめました（「[cloudbase-init が処理をやり直すとき](clones.ja.md#cloudbase-init-が処理をやり直すとき)」）。VM 291 の最初の起動の cloudbase-init のログには、`Using admin_pass metadata user password` と `Password succesfully updated for user Administrator` が出ていました（VM 292 のログは読んでいません）。
+2026-12-20 の試験では、このうち ①②③ のほかに、`admin_pass` がないときの乱数のパスワードと、instance-id が変わらなければ動き直さないことも、実機で確かめました（「[cloudbase-init が処理をやり直すとき](clones.ja.md#cloudbase-init-が処理をやり直すとき)」）。VM A の最初の起動の cloudbase-init のログには、`Using admin_pass metadata user password` と `Password succesfully updated for user Administrator` が出ていました（VM B のログは読んでいません）。
 
 ## 用意するもの
 
@@ -71,14 +69,13 @@ Proxmox フォーラムに、2020 年 4 月の投稿「[Cloudbase-init set DNS a
 - 2 台で別々の初期パスワード。その Windows のパスワードのポリシーに合うものにします。ファイルやコマンド行には書かず、聞かれたときに入れます
 - 時間: 評価版のクローンは、起動から約 1 時間で電源が切れることがあります（「[評価版の毎時シャットダウンを見分ける](#評価版の毎時シャットダウンを見分ける)」）。1 台ごとの確認は、起動から 1 時間以内に終えます
 
-例の値は、上の結果で使った値です。自分の環境の値に置き換えます。確かめた環境では、VM ID 191・192 とアドレス .91・.92 をほかの VM が使っていたため、291・292 と .95・.96 にしました。
+下の値は例です。自分の環境の値に置き換えます。
 
 | | VM A | VM B |
 |---|---|---|
-| テンプレートの VM ID | 101 | 101 |
-| VM ID | 291 | 292 |
-| Proxmox の VM 名 | `pwt-test-a` | `pwt-test-b` |
-| `ipconfig0` | `ip=192.168.56.95/24` | `ip=192.168.56.96/24` |
+| テンプレートの VM ID | 9000 | 9000 |
+| VM ID | 190 | 191 |
+| `ipconfig0` | `ip=192.168.56.90/24` | `ip=192.168.56.91/24` |
 
 ## 手順
 
@@ -87,16 +84,16 @@ Proxmox フォーラムに、2020 年 4 月の投稿「[Cloudbase-init set DNS a
 ### 1. テンプレートと空きを確かめる（ノード）
 
 ```bash
-TEMPLATE=101   # Windows 11 Enterprise 評価版のテンプレートの VM ID
+TEMPLATE=9000   # Windows 11 Enterprise 評価版のテンプレートの VM ID
 pveversion
 qm config "$TEMPLATE" | grep -E '^(name|ostype|template|agent|net0|ide[0-9]|description):'
-qm status 291; qm status 292
-grep -lE 'ip=192\.168\.56\.9[56]/' /etc/pve/nodes/*/qemu-server/*.conf
+qm status 190; qm status 191
+grep -lE 'ip=192\.168\.56\.9[01]/' /etc/pve/nodes/*/qemu-server/*.conf
 ```
 
 - テンプレートに `template: 1`、`ostype: win11`、`agent: 1` と、`cloudinit` と表示されるドライブがあること
 - `qm status` がどちらも「does not exist」で終わること（その VM ID は空いています）
-- 最後の `grep` が何も出さないこと（ほかの VM の `ipconfig` に使われていません）。あわせて、同じサブネットの端末で `ping -c 2 192.168.56.95` のあとに `ip neigh show 192.168.56.95` を実行し、MAC アドレス（`lladdr`）が出ないことを確かめます
+- 最後の `grep` が何も出さないこと（ほかの VM の `ipconfig` に使われていません）。あわせて、同じサブネットの端末で `ping -c 2 192.168.56.90` のあとに `ip neigh show 192.168.56.90` を実行し、MAC アドレス（`lladdr`）が出ないことを確かめます
 
 ### 2. 2 台を複製して値を入れる（ノード）
 
@@ -105,19 +102,19 @@ grep -lE 'ip=192\.168\.56\.9[56]/' /etc/pve/nodes/*/qemu-server/*.conf
 ```bash
 (
   set -e
-  for spec in '291 pwt-test-a 192.168.56.95/24' '292 pwt-test-b 192.168.56.96/24'; do
+  for spec in '190 192.168.56.90/24' '191 192.168.56.91/24'; do
     set -- $spec
-    qm clone "$TEMPLATE" "$1" --name "$2" --full
-    qm set "$1" --ipconfig0 "ip=$3"
+    qm clone "$TEMPLATE" "$1" --full
+    qm set "$1" --ipconfig0 "ip=$2"
     read -r -s -p "VM $1 の初期パスワード: " PW
     printf '\n'
     qm set "$1" --cipassword "$PW"
     unset PW
   done
 )
-for id in 291 292; do
+for id in 190 191; do
   echo "== VM $id"
-  qm config "$id" | grep -E '^(name|ostype|ipconfig0|net0|agent|ide[0-9]):'
+  qm config "$id" | grep -E '^(ostype|ipconfig0|net0|agent|ide[0-9]):'
   qm config "$id" | grep -c '^cipassword:'
 done
 ```
@@ -128,7 +125,7 @@ done
 ### 3. 起動する（ノード）
 
 ```bash
-for id in 291 292; do qm start "$id" && echo "$(date -Is) VM $id started"; done
+for id in 190 191; do qm start "$id" && echo "$(date -Is) VM $id started"; done
 ```
 
 ### 4. ① ゲストエージェントが指定の IP を報告するか（ノード）
@@ -164,8 +161,8 @@ wait_ga_ip() {  # wait_ga_ip <VM ID> <アドレス/長さ> [待つ秒数。既�
 ```
 
 ```bash
-wait_ga_ip 291 192.168.56.95/24; ga_ipv4 291; qm config 291 | grep '^net0:'
-wait_ga_ip 292 192.168.56.96/24; ga_ipv4 292; qm config 292 | grep '^net0:'
+wait_ga_ip 190 192.168.56.90/24; ga_ipv4 190; qm config 190 | grep '^net0:'
+wait_ga_ip 191 192.168.56.91/24; ga_ipv4 191; qm config 191 | grep '^net0:'
 ```
 
 `wait_ga_ip` が「reports」を出し、そのアドレスの行の MAC が `net0` の MAC と同じ（大文字と小文字の違いは無視します）なら、① は合格です。169.254.x.x やビルド用のアドレス（`build_ip`）が残っていないかも見ます。15 分待っても出ないときは、「[うまくいかないとき](../TROUBLESHOOTING.ja.md#指定した-ip-が出ない)」の「指定した IP が出ない」を見ます。
@@ -178,17 +175,17 @@ win_ping() {  # win_ping <IPv4>: パスワードを聞かれたら入れる
   date -Is
   ansible -i "$1," all -m ansible.windows.win_ping -u Administrator --ask-pass -e "$winrm_vars"
 }
-win_ping 192.168.56.95   # VM 291 のパスワードを入れる
-win_ping 192.168.56.96   # VM 292 のパスワードを入れる
+win_ping 192.168.56.90   # VM 190 のパスワードを入れる
+win_ping 192.168.56.91   # VM 191 のパスワードを入れる
 ```
 
-`--ask-pass` は、WinRM でも `SSH password:` と聞きます。`192.168.56.95 | SUCCESS` と `"ping": "pong"` が出れば、② は合格です。
+`--ask-pass` は、WinRM でも `SSH password:` と聞きます。`192.168.56.90 | SUCCESS` と `"ping": "pong"` が出れば、② は合格です。
 
 続けて、もう一方の VM のパスワードが拒否されることを、1 台につき 1 回だけ確かめます（失敗を繰り返すと、アカウントがロックされることがあります）。
 
 ```bash
-win_ping 192.168.56.95   # VM 292 のパスワードを入れる
-win_ping 192.168.56.96   # VM 291 のパスワードを入れる
+win_ping 192.168.56.90   # VM 191 のパスワードを入れる
+win_ping 192.168.56.91   # VM 190 のパスワードを入れる
 ```
 
 `UNREACHABLE!` と `ntlm: the specified credentials were rejected by the server` が出れば、期待どおりです。
@@ -198,9 +195,9 @@ win_ping 192.168.56.96   # VM 291 のパスワードを入れる
 ノードで、Proxmox から再起動します。`qm reboot` は、VM を止めてから起動し直します。
 
 ```bash
-for id in 291 292; do qm reboot "$id" && echo "$(date -Is) VM $id rebooted"; done
-wait_ga_ip 291 192.168.56.95/24; ga_ipv4 291
-wait_ga_ip 292 192.168.56.96/24; ga_ipv4 292
+for id in 190 191; do qm reboot "$id" && echo "$(date -Is) VM $id rebooted"; done
+wait_ga_ip 190 192.168.56.90/24; ga_ipv4 190
+wait_ga_ip 191 192.168.56.91/24; ga_ipv4 191
 ```
 
 WinRM のサービスは遅延開始で、IP が出てから約 2 分あとに動き出します。管理用の端末で、5985 に届くまで待ってから、それぞれの VM のパスワードで `win_ping` を実行します（手順 5 の最初の 2 行）。
@@ -214,8 +211,8 @@ wait_winrm() {  # wait_winrm <IPv4> [待つ秒数。既定 600]: 5985 に TCP �
     return 1
   fi
 }
-wait_winrm 192.168.56.95 && win_ping 192.168.56.95   # VM 291 のパスワードを入れる
-wait_winrm 192.168.56.96 && win_ping 192.168.56.96   # VM 292 のパスワードを入れる
+wait_winrm 192.168.56.90 && win_ping 192.168.56.90   # VM 190 のパスワードを入れる
+wait_winrm 192.168.56.91 && win_ping 192.168.56.91   # VM 191 のパスワードを入れる
 ```
 
 両方の VM で ① と ② が通れば、③ は合格です。Windows の中からの再起動でも試したときは、その方法を備考に書きます。
@@ -230,13 +227,13 @@ VM が試験の途中で止まったら、次を確かめてから記録しま�
 2. その時刻に、Proxmox の停止のタスクがないか。ゲストが自分で止まったときは、タスクは残りません。Proxmox から再起動したときは、`qmreboot` と `qmstart` のタスクが残ります
 
    ```bash
-   pvenode task list --vmid 291
+   pvenode task list --vmid 190
    ```
 
 3. VM を起動し直してから、Windows のシステム ログのイベント 1074（シャットダウンを求めたプロセスと理由）と、ライセンスの状態を読みます。`LicenseStatus` は 1 が Licensed（認証済み）、0 が Unlicensed で、2〜6 は猶予期間や通知の状態です。`GracePeriodRemaining` は、通知の状態に入るまでの残り時間（分）です（[SoftwareLicensingProduct クラス](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/sppwmi/softwarelicensingproduct)）
 
    ```bash
-   ansible -i '192.168.56.95,' all -m ansible.windows.win_shell -u Administrator --ask-pass -e "$winrm_vars" \
+   ansible -i '192.168.56.90,' all -m ansible.windows.win_shell -u Administrator --ask-pass -e "$winrm_vars" \
      -a "Get-WinEvent -FilterHashtable @{LogName='System'; Id=1074} -MaxEvents 3 | Format-List TimeCreated, Message; Get-CimInstance SoftwareLicensingProduct -Filter 'PartialProductKey IS NOT NULL' | Where-Object Name -like 'Windows*' | Format-List Name, LicenseStatus, GracePeriodRemaining"
    ```
 
@@ -269,7 +266,7 @@ VM が試験の途中で止まったら、次を確かめてから記録しま�
 試験の VM は、VM ごと消します。ディスクと、パスワードの入った Cloud-Init のドライブも消えます。「[最初の接続のあと](clones.ja.md#最初の接続のあと)」の後片づけは、運用に入れる VM のためのもので、ここでは要りません。
 
 ```bash
-for id in 291 292; do qm stop "$id"; qm destroy "$id"; done
+for id in 190 191; do qm stop "$id"; qm destroy "$id"; done
 ```
 
-試験のために API のトークンやユーザーを作ったときは、それも消します（例: `pveum user delete pwt-test@pve`）。
+試験のために API のトークンやユーザーを作ったときは、それも消します（例: `pveum user delete <作ったユーザー>`）。

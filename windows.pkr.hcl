@@ -23,6 +23,8 @@ local "build_password" {
 locals {
   setup_cd_label = "PWTSETUP"
 
+  pending_restart_script = "C:\\Windows\\Temp\\pwt-Resolve-PendingRestart.ps1"
+
   # templatefile() resolves a relative path against this directory, which
   # would double a relative path.root, so every path here is absolute.
   root = abspath(path.root)
@@ -51,6 +53,15 @@ locals {
     "%s from the Packer host, %s", basename(var.windows_iso_path),
     var.windows_iso_checksum == "none" ? "checksum not checked" : lower(var.windows_iso_checksum)
   )
+
+  # Space presses that answer the Windows CD's "Press any key" prompt, whose
+  # timing varies with the host. An ISO made with host/make-noprompt-iso.sh
+  # has no such prompt and gets no keys.
+  boot_command = var.windows_iso_noprompt ? [] : [
+    "<spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s>",
+    "<spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s>",
+    "<spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar>",
+  ]
 
   regional = {
     ui_language   = var.ui_language
@@ -145,15 +156,10 @@ source "proxmox-iso" "windows" {
   }
 
   # The empty disk comes first, so the firmware falls through to the Windows
-  # CD once and boots the installed system afterwards. The keys answer the
-  # CD's "Press any key" prompt, whose timing varies with the host.
-  boot      = "order=scsi0;sata0"
-  boot_wait = var.boot_wait
-  boot_command = [
-    "<spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s>",
-    "<spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s>",
-    "<spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar><wait1s><spacebar>",
-  ]
+  # CD once and boots the installed system afterwards.
+  boot         = "order=scsi0;sata0"
+  boot_wait    = var.boot_wait
+  boot_command = local.boot_command
 
   # The Windows ISO is either on Proxmox storage already (windows_iso_file) or
   # a file on the Packer host (windows_iso_path) that is uploaded first.
@@ -227,6 +233,23 @@ build {
     restart_timeout = "30m"
   }
 
+  # Packer reconnects over WinRM between rounds. The guest checks the flags
+  # each time and requests a restart only when one is still pending.
+  provisioner "file" {
+    source      = "${local.root}/scripts/Resolve-PendingRestart.ps1"
+    destination = replace(local.pending_restart_script, "\\", "/")
+  }
+
+  dynamic "provisioner" {
+    for_each = range(var.max_pending_restarts)
+    labels   = ["windows-restart"]
+    content {
+      restart_command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${local.pending_restart_script} -Mode Restart -MaxRestarts ${var.max_pending_restarts}"
+      restart_timeout = "30m"
+    }
+  }
+
+  # Always report remaining flags and fail before Sysprep, even at limit 0.
   provisioner "powershell" {
     script = "${local.root}/scripts/Assert-WindowsBuild.ps1"
   }

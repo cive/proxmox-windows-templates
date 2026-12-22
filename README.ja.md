@@ -62,6 +62,23 @@ chmod 600 private/windows-server-2025.pkrvars.hcl
 - 日本語 ISO なら既定の `ja-JP` のまま、英語 ISO なら `ui_language = "en-US"` の行の `#` を外します。
 - エディションを選ぶ `setup_product_key` はそのまま使います。VS サブスクリプションの認証用キーも渡す場合は、コピーの末尾の `product_key` の行の `#` を外し、Datacenter 用のキーを入力します。[環境変数で渡す方法](#認証用キーの渡し方)もあります。自動認証は無効です。
 
+**キー入力なしで起動する ISO を使う場合**は、先に Packer の端末で ISO の写しを作ります。写しは、UEFI で「Press any key to boot from CD or DVD」を出さずにセットアップを始めます。元の ISO は読むだけです。この手順は、Windows Server 2025 の評価版の ISO から作った写しで、ビルドの最後まで確かめました。VS サブスクリプションの ISO では試していません（「[キー入力のいらない起動 ISO の試験](docs/noprompt-iso-test.ja.md)」）。
+
+```bash
+sudo apt install xorriso p7zip-full wimtools
+sh host/make-noprompt-iso.sh /srv/packer/media/windows-server-2025.iso /srv/packer/media/windows-server-2025-noprompt.iso
+```
+
+新しい ISO を作るフォルダーには、元の ISO の 2 倍ほどの空きが要ります。最後の行に、新しい ISO の SHA-256 が出ます。`private/windows-server-2025.pkrvars.hcl` の `windows_iso_path` と `windows_iso_checksum` を写しに合わせ、`windows_iso_noprompt = true` を書き足します。
+
+```hcl
+windows_iso_path     = "/srv/packer/media/windows-server-2025-noprompt.iso"
+windows_iso_checksum = "sha256:<表示された SHA-256>"
+windows_iso_noprompt = true
+```
+
+`windows_iso_noprompt = true` にすると、Packer は起動のときにキーを送りません。このスクリプトで作った ISO にだけ設定します。元の ISO ではセットアップが始まらず、Packer は `winrm_timeout`（既定 3 時間）まで WinRM を待ちます。写しを Proxmox に置いた場合は、上の表のとおり `windows_iso_file` に書きます。そのときチェックサムは使いません。
+
 ### ビルドしてテンプレートを確認する
 
 Proxmox プラグインと cloudbase-init を取得します。`Token >` と表示されたら、トークンの秘密を入力して Enter を押します。入力した文字は表示されません。
@@ -97,6 +114,7 @@ sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows
 | `build_gateway`、`build_winrm_remote_address` | なし、`LocalSubnet` | Packer の端末が `build_ip` と別のサブネットにあるときだけ、ゲートウェイと、ビルド中の WinRM（5986）を許す端末のアドレスか CIDR を書きます |
 | `bootstrap_winrm_remote_address` | `LocalSubnet`（省略時） | 複製した VM の WinRM（5985）に接続してよい送り元。テンプレートに書き込まれるため、最初の接続までは複製ごとに変えられません。Ansible などを動かす端末のアドレスか CIDR を、ビルドの前に決めます |
 | `cloudbase_init_msi` | `/srv/packer/media/CloudbaseInitSetup_1_1_9_x64.msi` | Packer の端末の上の、cloudbase-init の MSI のパス |
+| `max_pending_restarts` | `3`（既定） | Sysprep 前に再起動待ちのフラグが残る場合の追加再起動の上限（0〜10 の整数）。`0` でも cloudbase-init を入れたあとの初回再起動と最終確認は行います。 |
 
 ほかに、テンプレートの VM ID（`vm_id`。既定では Proxmox が空いている番号を選びます）、リソースプール（`proxmox_pool`）、CPU の種類（`cpu_type`。既定は `x86-64-v2-AES`）、コア数、メモリ、ディスクの大きさ（`cores`、`memory`、`disk_size`）、言語、地域、タイムゾーン（`ui_language`、`input_locale`、`system_locale`、`user_locale`、`time_zone`。既定は日本語と東京）を変えられます。Windows 11 では、スマート アプリ コントロールを Off にしたテンプレートも作れます（`disable_smart_app_control`。既定は `false` で、変えません。理由と注意は「[ビルドの詳細](docs/build.ja.md#スマート-アプリ-コントロール)」）。すべての変数と説明は [variables.pkr.hcl](variables.pkr.hcl) にあります。
 
@@ -172,6 +190,7 @@ Windows のメディアごとの値は、2 つ目の変数ファイルにあり�
 | 変数 | 内容 |
 |---|---|
 | `windows_iso_path` か `windows_iso_file` | ISO の場所。Packer の端末のパス（ビルドのたびに Proxmox へ送ります）か、Proxmox の `<ストレージ>:iso/<ファイル名>` |
+| `windows_iso_noprompt` | `true` にすると、起動のときにキーを送りません。`host/make-noprompt-iso.sh` で作った ISO にだけ設定します（既定は `false`。[クイックスタート](#windows-の-iso-に合わせる)） |
 | `windows_image_index` | `sources/install.wim` の中のイメージ番号 |
 | `windows_edition_id`、`windows_installation_type` | そのイメージの EditionID とインストールの種類（`Server`、`Server Core`、`Client`）。入れたあとの Windows と違えば、ビルドを止めます |
 | `windows_build_number` | 入れたあとに照合するビルド番号（省略可） |
@@ -277,6 +296,7 @@ read -rs PROXMOX_TOKEN && export PROXMOX_TOKEN   # トークンの秘密。画�
 sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows-server-2025.pkrvars.hcl
 ```
 
+- このビルドだけ追加再起動を最大 5 回にするには、`sh host/build.sh` の引数に `-var max_pending_restarts=5` を追加します。最終確認でフラグが残っていれば、Sysprep の前にビルドが止まります（[再起動待ちの詳細](docs/build.ja.md#sysprep-の前の再起動待ち)）
 - 同じ `build_ip` を使うときや、同名の ISO を端末から送るときは、1 つずつビルドします。同時にビルドする場合は、それぞれに別の IP を指定し、共通の ISO は先に Proxmox に置いて `windows_iso_file` で参照します
 - 端末が Proxmox の API の証明書を信頼していないときは、ノードの `/etc/pve/pve-root-ca.pem` を端末に写し、`export SSL_CERT_FILE=<そのファイル>` を設定してから実行します
 - 終わると、`template_name`（例: `tmpl-ws2025`）のテンプレートができます。VM ID は、Packer の出力か、ノードの `qm list` で確かめます

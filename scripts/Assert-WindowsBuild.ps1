@@ -53,14 +53,12 @@ if ($administrator.Count -ne 1 -or -not $administrator[0].Enabled) {
     $failures.Add('The built-in Administrator must exist and be enabled.')
 }
 
-# Sysprep refuses a pending restart and an encrypted system volume.
-foreach ($key in @(
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
-    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
-)) {
-    if (Test-Path -LiteralPath $key) {
-        $failures.Add("A restart is pending: $key")
-    }
+# Sysprep refuses a pending restart and an encrypted system volume. The
+# restart rounds before this check (windows.pkr.hcl) restart while a flag is
+# there; one that is still there stops the build.
+$pending = @(& (Join-Path $setupRoots[0] 'scripts\Resolve-PendingRestart.ps1') -Mode Report)
+foreach ($line in $pending) {
+    $failures.Add("A restart is still pending: $line")
 }
 $volume = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' `
     -ClassName Win32_EncryptableVolume -Filter "DriveLetter = 'C:'" -ErrorAction SilentlyContinue

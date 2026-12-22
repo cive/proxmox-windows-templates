@@ -146,7 +146,7 @@ Success! 1 passed, 0 failed.
 
 - `terraform test` は合格し、VM を作ってから消すまで 2 分 25 秒でした。終わったあと、VM とディスクは残っていませんでした
 - `terraform apply` は、1 分 32 秒と 2 分 14 秒で終わりました。どちらも、そのあとすぐ `cipassword` のパスワードで `win_ping` が通り、別のパスワードは拒否されました
-- `ipv4_gateway` を付けると、VM の `ipconfig0` は `gw=192.168.56.1,ip=192.168.56.99/24` になり、Windows のデフォルト ゲートウェイも 192.168.56.1 になりました
+- `ipv4_gateway` を付けると、VM の `ipconfig0` は `gw=<ipv4_gateway>,ip=<ipv4_address>` の形になり、Windows のデフォルト ゲートウェイも `ipv4_gateway` の値になりました
 - テンプレートの UEFI（`bios: ovmf`）、`ostype: win11`、SCSI のコントローラー（`virtio-scsi-single`）、Cloud-Init のドライブ（`ide0`）、ネットワーク（`virtio`、`bridge=vmbr0`）は、そのまま残りました。MAC アドレスは新しくなります。`terraform plan` と state には `bios = "seabios"` や `scsi_hardware = "virtio-scsi-pci"` などの既定値が出ますが、作った VM の設定は変わりません。適用したあとの `terraform plan` は「No changes」でした
 - `interface` を書かなくても、テンプレートの `ide0` が使われ、2 つ目の Cloud-Init のドライブはできませんでした。適用したあとの `terraform plan` も「No changes」でした（値を直接書いた構成で確かめました）
 - `on_boot` の既定は `true` で、テンプレートの `onboot: 0` は `onboot: 1` になりました。ノードの起動で VM を起動させたくなければ、`main.tf` に `on_boot = false` を足します
