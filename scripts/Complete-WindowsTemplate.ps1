@@ -91,9 +91,23 @@ Set-Service -Name 'cloudbase-init' -StartupType Manual
 Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'Cloudbase Solutions\Cloudbase-Init\log') -File -ErrorAction SilentlyContinue |
     Remove-Item -Force
 
-# 3. Leftovers: cached answer files and temporary files. Packer deletes its
-# own files (script-*.ps1, packer-*.ps1) after this script returns, and its
-# clean-up fails if they are gone already.
+# 3. Leftovers: the OOBE account of a client build, cached answer files and
+# temporary files. Nobody logs on with the account, so it has no profile as a
+# rule; one that exists goes with it.
+$oobeAccountSetting = $settings.PSObject.Properties['ClientOobeAccount']
+if ($null -ne $oobeAccountSetting -and [string]$oobeAccountSetting.Value -ne '') {
+    $oobeAccount = Get-LocalUser -Name ([string]$oobeAccountSetting.Value) -ErrorAction SilentlyContinue
+    if ($null -eq $oobeAccount) {
+        throw "The client OOBE account $($oobeAccountSetting.Value) that the answer file creates is missing."
+    }
+    $oobeAccountSid = $oobeAccount.SID.Value
+    Remove-LocalUser -InputObject $oobeAccount
+    Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$oobeAccountSid'" | Remove-CimInstance
+    Write-Step "Removed the client OOBE account $($oobeAccountSetting.Value)."
+}
+
+# Packer deletes its own files (script-*.ps1, packer-*.ps1) after this
+# script returns, and its clean-up fails if they are gone already.
 # Setup caches the answer file, which holds the product key, under Panther
 # (also in subfolders such as Panther\Unattend); none may reach the template.
 $panther = Join-Path $env:SystemRoot 'Panther'

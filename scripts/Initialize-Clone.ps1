@@ -149,10 +149,10 @@ try {
     Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'unattend-clone.xml') -Force -ErrorAction SilentlyContinue
 
     # Windows 11 OOBE signs in with a temporary local administrator,
-    # defaultuser0, that requires no password. Neither the build nor a clone
-    # creates a user through OOBE, so it stays, enabled and in Administrators
-    # (seen in a Windows 11 clone). OOBE records its SID in DefaultAccountSID;
-    # Windows Server 2025 records none.
+    # defaultuser0, that requires no password. A clone creates no user through
+    # OOBE (the build's account is gone before Sysprep), so it stays, enabled
+    # and in Administrators (seen in a Windows 11 clone). OOBE records its SID
+    # in DefaultAccountSID; Windows Server 2025 records none.
     $oobe = Get-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE' -ErrorAction SilentlyContinue
     $oobeSid = if ($null -ne $oobe) { [string]$oobe.GetValue('DefaultAccountSID') } else { '' }
     if ($oobeSid -match '^S-1-5-21-\d+-\d+-\d+-(\d+)$' -and [int64]$Matches[1] -ge 1000) {
