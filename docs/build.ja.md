@@ -175,6 +175,19 @@ sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=windows-11-ente
 
 確かめたことは「[確認状況](test-status.ja.md#スマート-アプリ-コントロールを-off-にしたテンプレート)」にあります。
 
+## クライアント版の OOBE 用アカウント
+
+Windows 10 と Windows 11（`windows_installation_type = "Client"`）のビルドでは、応答ファイルが OOBE で一時的なローカル管理者 `pwtbuild` を作ります。パスワードは組み込み Administrator と同じ、ビルドごとの乱数です。Packer は今までどおり組み込み Administrator で接続し、`pwtbuild` には誰もサインインしません。最後の `Complete-WindowsTemplate.ps1` が、Sysprep の前にこのアカウントと（あれば）プロファイルを消すので、テンプレートとクローンには残りません。Windows Server のビルドでは作りません。
+
+アカウントを作るのは、クライアント版では OOBE のアカウント作成の画面を応答ファイルで隠せず、ユーザーを作らないと OOBE がそこで止まるためです。Microsoft のページは予告なく移動することがあるので、確かめた日と引用を残します（2026-12-26 に確認）。
+
+- [HideLocalAccountScreen](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe-hidelocalaccountscreen): 「This setting applies only to the Windows Server editions.」
+- [Automate OOBE](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/automate-oobe): 「OOBE screens that aren't configured in Unattend will display when a user goes through OOBE.」「Don't use the SkipMachineOOBE setting to automate OOBE. Instead, use the above unattend settings.」。このページは、OOBE で作るアカウントを `UserAccounts` で指定する設定として挙げています
+- [LocalAccount の Group](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-useraccounts-localaccounts-localaccount-group): `Administrators` などの英語のグループ名を「recognizes the following English group names and sets the appropriate localized group name, regardless of the default language of the Windows image」。日本語の Windows でも `Administrators` と書きます
+- Windows 10 で同じ症状の報告（Microsoft Q&A、[How to skip local user creation on Win10 install](https://learn.microsoft.com/en-us/answers/questions/968571/how-to-skip-local-user-creation-on-win10-install-s)）: HideLocalAccountScreen を設定しても「I tested this but the installation still asks user account」という利用者の報告と、応答ファイルでローカル管理者を作って抜けたという質問者の報告があります。どちらも Microsoft の回答ではありません
+
+`SkipMachineOOBE` と `SkipUserOOBE` は、ビルドの応答ファイルでは使いません。クローン用の `unattend-clone.xml` では、Windows Server が generalize のあとに出す Administrator のパスワードの画面を飛ばすために使っています（cloudbase-init の応答ファイルと同じ）。
+
 ## Sysprep の前の再起動待ち
 
 Sysprep は、再起動を待っている Windows では動きません。ビルドは、cloudbase-init を入れたあとの再起動に続けて、次の 2 つのフラグを確かめます。ISO ごとの分岐はなく、どのビルドでも同じように動きます。
@@ -244,7 +257,7 @@ Proxmox:
 ## ビルドの中で起きること
 
 1. Packer が VM（UEFI、TPM 2.0、Secure Boot、VirtIO SCSI、VirtIO の NIC 1 枚）を作り、Windows の ISO、virtio-win の ISO、ビルドごとの設定 CD をつないで起動します。設定 CD には、応答ファイル、ゲスト用のスクリプト、cloudbase-init の MSI が入ります。起動から `boot_wait`（既定 3 秒）たつと、ISO の「Press any key to boot from CD or DVD」に答える Space を、1 秒おきに 15 回送ります（`windows_iso_noprompt = true` のときは送りません）
-2. Windows Setup が、virtio-win の SCSI とネットワークのドライバーを読み込んでインストールします。組み込み Administrator のパスワードは、Packer がビルドごとに作る乱数です
+2. Windows Setup が、virtio-win の SCSI とネットワークのドライバーを読み込んでインストールします。組み込み Administrator のパスワードは、Packer がビルドごとに作る乱数です。Windows 10 と Windows 11 では、OOBE を止めないために一時的なローカル管理者 `pwtbuild` も作ります（「[クライアント版の OOBE 用アカウント](#クライアント版の-oobe-用アカウント)」）
 3. 初回起動の最後に `Initialize-PackerBuild.ps1` が SYSTEM で動き、ドライバーとゲストエージェントを入れ（MSI のハッシュを確認）、NIC に `build_ip` を付け、WinRM の HTTPS リスナーを開きます
 4. Packer が HTTPS と NTLM で接続し、cloudbase-init を入れて再起動します。再起動待ちが残っていれば、さらに再起動します（「[Sysprep の前の再起動待ち](#sysprep-の前の再起動待ち)」）。そのあと、エディションやサービスを確かめます
 5. 最後に `Complete-WindowsTemplate.ps1` が後片付けをして、Sysprep（`/generalize /oobe /quit`）を SYSTEM のスケジュールタスクで始めます。タスクの `Invoke-TemplateSysprep.ps1` は、Sysprep が成功してイメージが OOBE 待ちになったことを確かめてから、VM をシャットダウンします
