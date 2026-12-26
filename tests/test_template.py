@@ -178,6 +178,14 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
         self.assertIn("Remove-LocalUser -InputObject $oobeAccount", leftovers)
         self.assertIn("Win32_UserProfile", leftovers)
 
+    def test_build_enables_the_builtin_administrator_again_after_oobe(self) -> None:
+        # OOBE may disable it once the client OOBE account exists; Packer logs on with it.
+        setup_complete = read(SCRIPTS / "SetupComplete-Build.cmd")
+        enable = setup_complete.index("Enable-BuiltinAdministrator.ps1")
+        bootstrap = setup_complete.index("Initialize-PackerBuild.ps1")
+        self.assertLess(enable, bootstrap)
+        self.assertIn("Enable-BuiltinAdministrator.ps1", read(SCRIPTS / "pwt-setup.cmd"))
+
     def test_packer_uses_tls_because_its_ntlm_client_cannot_encrypt(self) -> None:
         self.assertIn('version = "= 1.2.4"', self.build)
         expected = {
