@@ -139,6 +139,19 @@
           <Value>${administrator_password}</Value>
           <PlainText>true</PlainText>
         </AdministratorPassword>
+%{ if is_client ~}
+        <!-- Client editions show the OOBE account pages until a user exists (HideLocalAccountScreen is for Windows Server only). Complete-WindowsTemplate.ps1 deletes this one before Sysprep. -->
+        <LocalAccounts>
+          <LocalAccount wcm:action="add">
+            <Password>
+              <Value>${administrator_password}</Value>
+              <PlainText>true</PlainText>
+            </Password>
+            <Group>Administrators</Group>
+            <Name>${client_oobe_account}</Name>
+          </LocalAccount>
+        </LocalAccounts>
+%{ endif ~}
       </UserAccounts>
       <TimeZone>${time_zone}</TimeZone>
     </component>

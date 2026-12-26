@@ -153,6 +153,39 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
             self.assertIn("<SkipAutoActivation>true</SkipAutoActivation>", text)
             self.assertIn("<ComputerName>*</ComputerName>", text)
 
+    def test_client_builds_create_an_oobe_account_and_delete_it_before_sysprep(self) -> None:
+        # Windows 11 OOBE stops on its account pages unless a user exists.
+        self.assertEqual(assignment(self.build, "is_client"), 'var.windows_installation_type == "Client"')
+        self.assertEqual(assignment(self.build, "client_oobe_account"), '"pwtbuild"')
+        answer = hcl_block(self.build, 'local "autounattend"')
+        self.assertEqual(assignment(answer, "is_client"), "local.is_client")
+        self.assertEqual(assignment(answer, "client_oobe_account"), "local.client_oobe_account")
+        settings = hcl_block(self.build, "guest_settings =")
+        self.assertEqual(
+            assignment(settings, "ClientOobeAccount"), 'local.is_client ? local.client_oobe_account : ""'
+        )
+        oobe_system = self.autounattend[self.autounattend.index('<settings pass="oobeSystem">') :]
+        accounts = oobe_system[oobe_system.index("%{ if is_client ~}") : oobe_system.index("</UserAccounts>")]
+        self.assertIn("<LocalAccounts>", accounts)
+        self.assertIn("<Value>${administrator_password}</Value>", accounts)
+        self.assertIn("<Group>Administrators</Group>", accounts)
+        self.assertIn("<Name>${client_oobe_account}</Name>", accounts)
+        self.assertIn("%{ endif ~}", accounts)
+        self.assertNotIn("<LocalAccounts>", self.clone_unattend)
+        # The account goes before the Sysprep task is registered.
+        leftovers = self.complete[self.complete.index("# 3. Leftovers") : self.complete.index("# 4. Generalize")]
+        self.assertIn("$settings.PSObject.Properties['ClientOobeAccount']", leftovers)
+        self.assertIn("Remove-LocalUser -InputObject $oobeAccount", leftovers)
+        self.assertIn("Win32_UserProfile", leftovers)
+
+    def test_build_enables_the_builtin_administrator_again_after_oobe(self) -> None:
+        # OOBE may disable it once the client OOBE account exists; Packer logs on with it.
+        setup_complete = read(SCRIPTS / "SetupComplete-Build.cmd")
+        enable = setup_complete.index("Enable-BuiltinAdministrator.ps1")
+        bootstrap = setup_complete.index("Initialize-PackerBuild.ps1")
+        self.assertLess(enable, bootstrap)
+        self.assertIn("Enable-BuiltinAdministrator.ps1", read(SCRIPTS / "pwt-setup.cmd"))
+
     def test_packer_uses_tls_because_its_ntlm_client_cannot_encrypt(self) -> None:
         self.assertIn('version = "= 1.2.4"', self.build)
         expected = {

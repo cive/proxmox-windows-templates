@@ -25,6 +25,14 @@ locals {
 
   pending_restart_script = "C:\\Windows\\Temp\\pwt-Resolve-PendingRestart.ps1"
 
+  # Client editions (Windows 10/11) stop OOBE on an account page unless the
+  # answer file creates a user: HideLocalAccountScreen applies to Windows
+  # Server only. Client builds get this local administrator in OOBE, and the
+  # last guest provisioner deletes it before Sysprep. Packer still logs on as
+  # the built-in Administrator.
+  is_client           = var.windows_installation_type == "Client"
+  client_oobe_account = "pwtbuild"
+
   # templatefile() resolves a relative path against this directory, which
   # would double a relative path.root, so every path here is absolute.
   root = abspath(path.root)
@@ -46,6 +54,7 @@ locals {
     InstallationType            = var.windows_installation_type
     WindowsBuildNumber          = var.windows_build_number
     DisableSmartAppControl      = var.disable_smart_app_control
+    ClientOobeAccount           = local.is_client ? local.client_oobe_account : ""
   }
 
   # The Windows media as the template description records it.
@@ -83,6 +92,8 @@ locals {
 local "autounattend" {
   expression = templatefile("${local.root}/answer/autounattend.xml.pkrtpl", merge(local.regional, {
     administrator_password = local.build_password
+    is_client              = local.is_client
+    client_oobe_account    = local.client_oobe_account
     setup_product_key      = var.setup_product_key != "" ? var.setup_product_key : var.product_key
     product_key            = var.product_key
     image_index            = var.windows_image_index
