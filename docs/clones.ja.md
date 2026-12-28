@@ -25,7 +25,7 @@ README の「[5. テンプレートの使い方](../README.ja.md#5-テンプレ�
 ## 最初の起動で起きること
 
 1. Windows のセットアップが動きます（OOBE の画面は出しません）。途中で 1 回、Windows の中で再起動します
-2. `SetupComplete.cmd` から `Initialize-Clone.ps1` が動き、ビルド専用の WinRM の設定が残っていれば消してから、HTTP 5985 のリスナーとファイアウォール規則を作り、最後に cloudbase-init を起動します。Windows 11 では、OOBE が使う一時的なローカル管理者 `defaultuser0`（パスワード不要）も消します。OOBE でユーザーを作らないため、Windows が自分では消さず、有効なまま Administrators に残るからです
+2. `SetupComplete.cmd` から `Initialize-Clone.ps1` が動き、ビルド専用の WinRM の設定が残っていれば消してから、HTTP 5985 のリスナーとファイアウォール規則を作り、最後に cloudbase-init を起動します。Windows 11 では、OOBE が使う一時的なローカル管理者 `defaultuser0`（パスワード不要）も消します。OOBE でユーザーを作らないため、Windows が自分では消さず、有効なまま Administrators に残るからです。次のサインインで OOBE を始めるためのレジストリの値も片づけます。残っていると、コンソールからサインインしたあとに「このデバイスを使うのはだれですか?」が出ます（この処理が入る前のテンプレートから作ったクローンの直し方は「[うまくいかないとき](../TROUBLESHOOTING.ja.md#サインインのあとに-oobe-のアカウント作成の画面が出る)」）
 3. cloudbase-init が、Administrator のパスワードを `cipassword` に変え、`ipconfig0` のアドレスを付け、ディスクの領域を広げます。終わると、cloudbase-init のサービスは止まります
 
 そのため、ふつうは IP が出たときには、最初の接続ができます。ただし、cloudbase-init はパスワードの設定に失敗しても次の処理に進み、IP を付けます（cloudbase-init 1.1.9 のソースから読める動き）。IP が出ても接続できないときは、「[うまくいかないとき](../TROUBLESHOOTING.ja.md#資格情報が通らない)」を見ます。

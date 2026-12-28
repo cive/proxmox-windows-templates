@@ -11,6 +11,7 @@ Find the symptom, then work through its checks in order. The procedures themselv
   - [The configured IP does not appear](#the-configured-ip-does-not-appear)
   - [WinRM cannot be reached](#winrm-cannot-be-reached)
   - [The credentials are rejected](#the-credentials-are-rejected)
+  - [An OOBE account page appears after signing in](#an-oobe-account-page-appears-after-signing-in)
 - [Evaluation shuts down every hour](#evaluation-shuts-down-every-hour)
 
 ## Build
@@ -71,6 +72,7 @@ HKEY_LOCAL_MACHINE\SOFTWARE\ProxmoxWindowsTemplates\Clone
 
 - `Status` is `running` while the first-boot script runs, `ready` when it has finished, and `failed: <reason>` if it stopped.
 - `Removed the OOBE account defaultuser0.` appears only when that account existed (Windows 11).
+- The current revision also prints `Turned OOBE off for the next sign-in (LaunchUserOOBE was 1, now 0).` when it clears the OOBE values. The example above is from before that step.
 - `Skipping password reset, service running as a built-in account: LocalSystem` appears in `cloudbase-init.log` at every start. It is about the account of the Cloudbase-Init service, not about the Administrator password.
 
 ### The guest agent does not respond
@@ -127,6 +129,29 @@ Ansible reports `the specified credentials were rejected by the server`. pywinrm
    `Using admin_pass metadata user password` followed by `Password succesfully updated for user Administrator` (spelled as in the log) means that `cipassword` was set. `Password succesfully updated` without the `admin_pass` line means a random password.
 
 6. Check whether your configuration tool changed the password after the first connection. Also, while Cloudbase-Init is still enabled, a change of the Cloud-Init values (including the VM name) followed by a start resets the password to `cipassword`.
+
+### An OOBE account page appears after signing in
+
+On a Windows 11 clone, signing in as Administrator at the console leads to "Who's going to use this device?", which asks for a name, a password and security questions. Internet access makes no difference.
+
+An earlier `Initialize-Clone.ps1` removed `defaultuser0`, the temporary account of OOBE, but left the registry values that ask for OOBE at the next sign-in. The current one clears them too, on the first boot.
+
+1. Check the values. If `LaunchUserOOBE` is `0x1`, this is the problem.
+
+   ```bash
+   ga_text 190 "reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE'"
+   ```
+
+2. Fix existing clones with the sample playbook [`clear-pending-oobe.yml`](docs/examples/ansible/clear-pending-oobe.yml). It sets `LaunchUserOOBE` to 0, removes `DefaultAccountAction`, `DefaultAccountSAMName` and `DefaultAccountSID`, and restarts Windows only if something changed. With `--check --diff` it shows the changes without making them.
+
+   ```bash
+   ansible-playbook -i '192.168.56.90,' -u Administrator --ask-pass \
+     docs/examples/ansible/clear-pending-oobe.yml
+   ```
+
+3. For new clones, rebuild the template with the current revision.
+
+No Microsoft documentation of these values has been found.
 
 ## Evaluation shuts down every hour
 

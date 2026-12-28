@@ -154,6 +154,10 @@ The two reported problems were tried with Evaluation ISOs. The reported ISOs (th
 | Pending restart before Sysprep | Windows 11 Enterprise Evaluation 26300.9457 | With the revision that fixed the limit at three restarts, all four paths behaved as expected: no restart needed, a flag cleared by a restart, a flag that stays to the limit, and a flag set by Windows. A clone of the template from the cleared-flag path reported its IP and passed `win_ping`. The current revision (`max_pending_restarts`) was checked without Proxmox for its steps and value range, and on a live node only on the path without a flag, in the build below | [Pending restart test](pending-restart-test.md) |
 | No-prompt boot ISO (`host/make-noprompt-iso.sh`) | Windows Server 2025 Datacenter Evaluation 26100.32230 | With `install.wim` split into two `.swm` files and `efisys_noprompt.bin` as the UEFI boot image, Setup started with no keys, applied the image, booted the virtual disk, and the build went through to the end (once with the earlier revision and twice with the current one). The third build used no working copy: as the README's Quick Start says, it used the variable `windows_iso_noprompt = true` and `windows_iso_path`, which uploads the ISO from the Packer host. The original ISO did not boot without keys | [No-prompt boot ISO test](noprompt-iso-test.md) |
 
+## Checks of 2026-12-28
+
+Signing in as Administrator at the console of a Windows 11 clone led to the OOBE page "Who's going to use this device?", also without internet access. After [`clear-pending-oobe.yml`](examples/ansible/clear-pending-oobe.yml) it no longer appeared ([Troubleshooting](../TROUBLESHOOTING.md#an-oobe-account-page-appears-after-signing-in)). The earlier records contain no sign-in at the console.
+
 ## Configuration checks for licensed Windows Server 2025 and Windows 11 media
 
 Both `sh host/validate-profiles.sh --samples` and `sh host/validate-profiles.sh --private` passed `packer validate` for Windows Server 2025 Datacenter (Desktop Experience and Server Core) and Windows 11 Enterprise. The `--private` run used temporary settings that referenced ISO files on Proxmox. These checks used no Windows ISO or live Proxmox node. See [Validate all three profiles](../README.md#validate-all-three-profiles).
@@ -171,6 +175,7 @@ Both `sh host/validate-profiles.sh --samples` and `sh host/validate-profiles.sh 
 - The Terraform sample with Terraform versions other than 1.15.7, or from hosts other than Linux (WSL).
 - A full Ansible Active Directory deployment with the current template (tested with an earlier revision).
 - Older Proxmox VE versions such as 6.1. This repository does not claim to fix the problem reported in the forum ([Two-clone test](clone-test.md#background)).
+- The current `Initialize-Clone.ps1`, which clears the OOBE values on the first boot. Only the playbook, which clears the same values, was run on a real clone. Clone a Windows 11 template built with this revision and sign in at the console to check it.
 
 ## Static tests
 
