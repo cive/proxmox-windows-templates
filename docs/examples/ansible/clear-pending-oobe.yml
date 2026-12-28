@@ -1,0 +1,65 @@
+---
+# Stops "Who's going to use this device?" from coming up after signing in at
+# the console of a Windows 11 clone.
+#
+# Only for clones of a template from before Initialize-Clone.ps1 did this on
+# the first boot. That script deleted defaultuser0, the temporary account OOBE
+# runs as, but left the registry values that name the account and ask for OOBE
+# at the next sign-in. No Microsoft documentation of these values was found;
+# clearing them worked on a Windows 11 clone (2026-12-28).
+#
+# Look first, then apply. Both ask for the clone's Administrator password.
+#   ansible-playbook -i '192.168.56.90,' -u Administrator --ask-pass \
+#     clear-pending-oobe.yml --check --diff
+#   ansible-playbook -i '192.168.56.90,' -u Administrator --ask-pass \
+#     clear-pending-oobe.yml
+#
+# Values that are not there stay absent, and without a change there is no
+# restart, so a second run reports changed=0.
+
+- name: Clear the pending OOBE of Windows 11 clones
+  hosts: all
+  gather_facts: false
+
+  vars:
+    # The bootstrap connection of a new clone (docs/clones.md).
+    ansible_connection: winrm
+    ansible_port: 5985
+    ansible_winrm_scheme: http
+    ansible_winrm_transport: ntlm
+    ansible_winrm_message_encryption: always
+
+    oobe_key: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE
+
+  tasks:
+    - name: Read LaunchUserOOBE
+      ansible.windows.win_reg_stat:
+        path: "{{ oobe_key }}"
+        name: LaunchUserOOBE
+      register: launch_user_oobe
+
+    - name: Do not run OOBE at the next sign-in
+      ansible.windows.win_regedit:
+        path: "{{ oobe_key }}"
+        name: LaunchUserOOBE
+        data: 0
+        type: dword
+      when: launch_user_oobe.exists
+      notify: Restart Windows
+
+    - name: Forget the deleted OOBE account
+      ansible.windows.win_regedit:
+        path: "{{ oobe_key }}"
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - DefaultAccountAction
+        - DefaultAccountSAMName
+        - DefaultAccountSID
+      notify: Restart Windows
+
+  handlers:
+    # WinRM starts about two minutes after Windows (docs/clones.md); the module
+    # waits up to ten minutes for it.
+    - name: Restart Windows
+      ansible.windows.win_reboot:

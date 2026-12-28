@@ -36,6 +36,8 @@
       SkipMachineOOBE and SkipUserOOBE are deprecated but still honored; like
       the answer file that ships with cloudbase-init, they skip the
       administrator password page that Windows Server shows after generalize.
+      They do not finish OOBE on Windows 11: Initialize-Clone.ps1 clears what
+      stays pending.
     -->
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>

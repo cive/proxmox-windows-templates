@@ -246,6 +246,8 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
             "-LocalPort 5985",
             "GetValue('DefaultAccountSID')",
             "Remove-LocalUser -InputObject $user",
+            "-Name 'LaunchUserOOBE' -Value 0 -Type DWord",
+            "Remove-ItemProperty -LiteralPath $oobeKey",
             "Remove-Item -LiteralPath $buildKey",
             "Start-Service -Name 'cloudbase-init'",
             "Set-CloneStatus -Value 'ready'",
@@ -275,6 +277,21 @@ class ProxmoxWindowsImageTests(unittest.TestCase):
             self.clone,
             r"-DeleteKey -Force\s*\}\s*catch \{[^}]*Remove-Item -LiteralPath \$certificatePath -Force",
         )
+
+    def test_new_and_existing_clones_clear_the_same_pending_oobe_values(self) -> None:
+        # Left behind, they bring up OOBE's account page after the first
+        # sign-in at the console of a Windows 11 clone.
+        key = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE"
+        record = ["DefaultAccountAction", "DefaultAccountSAMName", "DefaultAccountSID"]
+        self.assertIn(f"$oobeKey = '{key}'", self.clone)
+        self.assertIn("@('" + "', '".join(record) + "')", self.clone)
+        sample = read(ROOT / "docs" / "examples" / "ansible" / "clear-pending-oobe.yml")
+        self.assertIn(f"oobe_key: {key}\n", sample)
+        self.assertRegex(sample, r"name: LaunchUserOOBE\n\s+data: 0\n\s+type: dword\n")
+        self.assertEqual(re.findall(r"(?m)^\s+- (DefaultAccount\w+)$", sample), record)
+        # Windows restarts only through the handler, after a change.
+        self.assertGreater(sample.index("win_reboot:"), sample.index("  handlers:"))
+        self.assertEqual(sample.count("notify: Restart Windows"), 2)
 
     def test_template_is_generalized_last_outside_the_winrm_session(self) -> None:
         # Sysprep /generalize removes the network adapter while it runs
