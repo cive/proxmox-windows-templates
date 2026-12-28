@@ -393,6 +393,7 @@ If the Cloud-Init values, including the VM name, change before step 2 and the VM
 | [Build details](docs/build.ja.md) (Japanese) | What the template contains, why the token needs each privilege, media and variable files in detail, product keys, checks before a build, what happens during a build |
 | [Cloning and the first connection](docs/clones.md) | Cloning with `qm` and Terraform, waiting for the address and WinRM, notes on the Cloud-Init values, cleanup after the first connection |
 | [Terraform sample](docs/examples/terraform/) | A configuration that clones one VM from the template, and a `terraform test` that checks it. How to use it: Cloning and the first connection |
+| [Ansible sample](docs/examples/ansible/) | A playbook that stops the OOBE page after signing in on Windows 11 clones of earlier templates. How to use it: Troubleshooting |
 | [Troubleshooting](TROUBLESHOOTING.md) | Build failures, checks for each symptom of a cloned VM, the hourly shutdown of the evaluation |
 | [Test status](docs/test-status.md) | Tested versions and environment, results on real hardware, what is not tested, static tests |
 | [Two-clone test](docs/clone-test.md) | Procedure and results of a test with two clones of one template |

@@ -65,6 +65,7 @@ sh host/build.sh -var-file=private/proxmox.pkrvars.hcl -var-file=private/windows
 | テンプレート作成 | ビルドが成功し、`qm config` に指定した名前、`template: 1`、有効なゲストエージェント、`cloudinit` ドライブがある。 |
 | [クローンの初回起動](docs/clones.ja.md#qm-で複製する) | 未使用の VM ID で複製し、初回起動前に `ipconfig0` と `cipassword` を設定する。ゲストエージェントが指定した IP を報告する。 |
 | [WinRM 接続](docs/clones.ja.md#winrm-で接続する) | 管理端末からクローンの TCP 5985 に NTLM とメッセージ暗号化で接続し、`win_ping` が `pong` を返す。 |
+| コンソールからのサインイン（Windows 11） | Proxmox のコンソールで `Administrator` としてサインインし、OOBE の画面を挟まずにデスクトップが出る。 |
 
 ビルド用トークンには複製やゲストエージェントへの問い合わせ権限がない。ライセンスの自動認証は無効。クローンの検証とライセンス認証はそれぞれ依頼の範囲に含まれる場合に行う。
 

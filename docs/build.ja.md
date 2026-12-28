@@ -186,7 +186,7 @@ Windows 10 と Windows 11（`windows_installation_type = "Client"`）のビル�
 - [LocalAccount の Group](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-useraccounts-localaccounts-localaccount-group): `Administrators` などの英語のグループ名を「recognizes the following English group names and sets the appropriate localized group name, regardless of the default language of the Windows image」。日本語の Windows でも `Administrators` と書きます
 - Windows 10 で同じ症状の報告（Microsoft Q&A、[How to skip local user creation on Win10 install](https://learn.microsoft.com/en-us/answers/questions/968571/how-to-skip-local-user-creation-on-win10-install-s)）: HideLocalAccountScreen を設定しても「I tested this but the installation still asks user account」という利用者の報告と、応答ファイルでローカル管理者を作って抜けたという質問者の報告があります。どちらも Microsoft の回答ではありません
 
-`SkipMachineOOBE` と `SkipUserOOBE` は、ビルドの応答ファイルでは使いません。クローン用の `unattend-clone.xml` では、Windows Server が generalize のあとに出す Administrator のパスワードの画面を飛ばすために使っています（cloudbase-init の応答ファイルと同じ）。
+`SkipMachineOOBE` と `SkipUserOOBE` は、ビルドの応答ファイルでは使いません。クローン用の `unattend-clone.xml` では、Windows Server が generalize のあとに出す Administrator のパスワードの画面を飛ばすために使っています（cloudbase-init の応答ファイルと同じ）。Windows 11 では、この 2 つを付けてもクローンに OOBE の続きが残るため、`Initialize-Clone.ps1` が最初の起動で片づけます（「[最初の起動で起きること](clones.ja.md#最初の起動で起きること)」）。
 
 ## Sysprep の前の再起動待ち
 

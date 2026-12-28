@@ -11,6 +11,7 @@
   - [指定した IP が出ない](#指定した-ip-が出ない)
   - [WinRM に届かない](#winrm-に届かない)
   - [資格情報が通らない](#資格情報が通らない)
+  - [サインインのあとに OOBE のアカウント作成の画面が出る](#サインインのあとに-oobe-のアカウント作成の画面が出る)
 - [評価版の毎時シャットダウン](#評価版の毎時シャットダウン)
 
 ## ビルド
@@ -71,6 +72,7 @@ HKEY_LOCAL_MACHINE\SOFTWARE\ProxmoxWindowsTemplates\Clone
 
 - `Status` は、初回起動の処理の間は `running`、終われば `ready`、途中で止まれば `failed: <理由>` です
 - `Removed the OOBE account defaultuser0.` は、そのアカウントがあったとき（Windows 11）だけ出ます
+- 今の版は、OOBE の値を片づけたときに `Turned OOBE off for the next sign-in (LaunchUserOOBE was 1, now 0).` も出します。上の例は、この処理が入る前の記録です
 - `cloudbase-init.log` の `Skipping password reset, service running as a built-in account: LocalSystem` は、起動のたびに出る行です。cloudbase-init のサービスのアカウントについてのもので、Administrator のパスワードとは関係ありません
 
 ### ゲストエージェントが応答しない
@@ -127,6 +129,29 @@ Ansible が `the specified credentials were rejected by the server` を出す。
    `Using admin_pass metadata user password` のあとに `Password succesfully updated for user Administrator`（ログの綴りのまま）があれば、`cipassword` が入っています。`admin_pass` の行がなく `Password succesfully updated` だけなら、乱数のパスワードです
 
 6. 最初の接続のあとに、構成管理ツールでパスワードを変えていないか。また、cloudbase-init を無効にする前に Cloud-Init の値（VM 名を含む）を変えて起動すると、パスワードが `cipassword` に戻ります
+
+### サインインのあとに OOBE のアカウント作成の画面が出る
+
+Windows 11 のクローンで、コンソールから Administrator としてサインインすると「このデバイスを使うのはだれですか?」が出て、名前、パスワード、セキュリティの質問を聞かれる。インターネットにつながっているかどうかとは関係ありません。
+
+以前の版の `Initialize-Clone.ps1` は、OOBE の一時的なアカウント `defaultuser0` を消しましたが、次のサインインで OOBE を始めるためのレジストリの値を残していました。今の版は、最初の起動でこの値も片づけます。
+
+1. 値を確かめます。`LaunchUserOOBE` が `0x1` なら、この症状です
+
+   ```bash
+   ga_text 190 "reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE'"
+   ```
+
+2. 今あるクローンは、プレイブックのサンプル [`clear-pending-oobe.yml`](docs/examples/ansible/clear-pending-oobe.yml) で直します。`LaunchUserOOBE` を 0 にし、`DefaultAccountAction`、`DefaultAccountSAMName`、`DefaultAccountSID` を消して、変更があったときだけ再起動します。`--check --diff` を付けると、変更せずに内容だけを見られます
+
+   ```bash
+   ansible-playbook -i '192.168.56.90,' -u Administrator --ask-pass \
+     docs/examples/ansible/clear-pending-oobe.yml
+   ```
+
+3. これから作るクローンのために、今の版でテンプレートを作り直します
+
+これらの値の説明は、Microsoft の文書では見つかっていません。
 
 ## 評価版の毎時シャットダウン
 

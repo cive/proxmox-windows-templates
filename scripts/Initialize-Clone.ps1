@@ -9,8 +9,8 @@
 #      HTTP listener on 5985 with Negotiate (NTLM), no Basic, no CredSSP, no
 #      unencrypted messages, reachable from BootstrapWinRMRemoteAddress only,
 #   4. removes what generalized the template (the Sysprep task and script,
-#      the answer files, the build record) and the temporary account that
-#      Windows client OOBE leaves behind,
+#      the answer files, the build record) and what Windows client OOBE leaves
+#      behind: its temporary account and its request to run at the next sign-in,
 #   5. starts cloudbase-init, which sets the built-in Administrator password
 #      from the Proxmox cipassword and then the address from ipconfig0.
 # The static address therefore shows up (also in Proxmox, through the guest
@@ -153,7 +153,8 @@ try {
     # OOBE (the build's account is gone before Sysprep), so it stays, enabled
     # and in Administrators (seen in a Windows 11 clone). OOBE records its SID
     # in DefaultAccountSID; Windows Server 2025 records none.
-    $oobe = Get-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE' -ErrorAction SilentlyContinue
+    $oobeKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE'
+    $oobe = Get-Item -LiteralPath $oobeKey -ErrorAction SilentlyContinue
     $oobeSid = if ($null -ne $oobe) { [string]$oobe.GetValue('DefaultAccountSID') } else { '' }
     if ($oobeSid -match '^S-1-5-21-\d+-\d+-\d+-(\d+)$' -and [int64]$Matches[1] -ge 1000) {
         foreach ($user in @(Get-LocalUser | Where-Object { $_.SID.Value -eq $oobeSid })) {
@@ -165,6 +166,22 @@ try {
             Get-CimInstance -ClassName Win32_UserProfile -Filter "SID = '$oobeSid'" | Remove-CimInstance
         } catch {
             Write-Step "The profile of the OOBE account stays: $($_.Exception.Message)"
+        }
+    }
+    # The key also asks for OOBE at the next sign-in. Without its account, OOBE
+    # then stops whoever signs in first at the console with "Who's going to use
+    # this device?" (seen in a Windows 11 clone, and gone once these values were
+    # cleared). No Microsoft documentation of them was found.
+    if ($null -ne $oobe) {
+        $launchUserOobe = $oobe.GetValue('LaunchUserOOBE')
+        if ($launchUserOobe) {
+            Set-ItemProperty -LiteralPath $oobeKey -Name 'LaunchUserOOBE' -Value 0 -Type DWord
+            Write-Step "Turned OOBE off for the next sign-in (LaunchUserOOBE was $launchUserOobe, now 0)."
+        }
+        foreach ($name in @('DefaultAccountAction', 'DefaultAccountSAMName', 'DefaultAccountSID')) {
+            if ($null -ne $oobe.GetValue($name)) {
+                Remove-ItemProperty -LiteralPath $oobeKey -Name $name
+            }
         }
     }
     Remove-Item -LiteralPath $buildKey -Recurse -Force

@@ -154,6 +154,10 @@ IP を確かめた直後の `qm guest exec` は `got timeout` で失敗し、そ
 | Sysprep の前の再起動待ち | Windows 11 Enterprise 評価版 26300.9457 | 上限を 3 回に固定していた版で、再起動が要らない、再起動で消える、上限まで残る、Windows が付けたフラグの 4 つの経路とも期待どおりだった。再起動で消える経路のテンプレートのクローンで、IP の報告と `win_ping` も通った。今の版（`max_pending_restarts`）は、手順の並びと値の範囲を Proxmox につながずに確かめ、実機では下のビルドで、再起動が要らない経路だけを通した | [Sysprep の前の再起動待ちの試験](pending-restart-test.ja.md) |
 | キー入力のいらない起動 ISO（`host/make-noprompt-iso.sh`） | Windows Server 2025 Datacenter 評価版 26100.32230 | `install.wim` を 2 つの `.swm` に分け、UEFI の起動イメージを `efisys_noprompt.bin` にした ISO で、キーを送らずにセットアップが始まり、イメージを適用し、仮想ディスクから起動して、ビルドが最後まで通った（変更前の版で 1 回、今の版で 2 回）。3 回目は作業用の写しを使わず、README のクイックスタートのとおり、変数 `windows_iso_noprompt = true` と、端末から ISO を送る `windows_iso_path` で通した。元の ISO は、キーを送らないと起動しなかった | [キー入力のいらない起動 ISO の試験](noprompt-iso-test.ja.md) |
 
+## 2026-12-28 の確認
+
+Windows 11 のクローンに、コンソールから Administrator としてサインインすると、OOBE の「このデバイスを使うのはだれですか?」が出ました。インターネットにつながらない環境でも同じでした。[`clear-pending-oobe.yml`](examples/ansible/clear-pending-oobe.yml) を実行すると、出なくなりました（「[うまくいかないとき](../TROUBLESHOOTING.ja.md#サインインのあとに-oobe-のアカウント作成の画面が出る)」）。これより前の記録には、コンソールからのサインインがありません。
+
 ## Windows Server 2025 と Windows 11 の製品版の設定検証
 
 Windows Server 2025 Datacenter（デスクトップ エクスペリエンス、Server Core）と Windows 11 Enterprise の 3 種類で `sh host/validate-profiles.sh --samples` と `sh host/validate-profiles.sh --private` を実行し、全件で `packer validate` が成功しました。`--private` では、一時ディレクトリに作った設定で Proxmox 上の ISO を指定しました。Windows ISO や実機は使っていません。[実行手順](../README.ja.md#3-種類の設定をまとめて検証する)
@@ -171,6 +175,7 @@ Windows Server 2025 Datacenter（デスクトップ エクスペリエンス、S
 - Terraform のサンプルを、Terraform 1.15.7 以外の版や、Linux（WSL）以外の端末から使うこと
 - 今の版のテンプレートでの、Ansible による Active Directory の構築（以前の版では確かめています）
 - Proxmox VE 6.1 などの古い版。フォーラムで報告された不具合を、このリポジトリが直したとは言えません（「[2 台のクローンの試験](clone-test.ja.md#背景)」）
+- 最初の起動で OOBE の値を片づける、今の版の `Initialize-Clone.ps1`。実機で確かめたのは、同じ値を片づけるプレイブックだけです。この版でビルドした Windows 11 のテンプレートを複製し、コンソールからサインインして確かめる必要があります
 
 ## 静的なテスト
 
